@@ -1,0 +1,41 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+  <group android:scaleX="0.9166667"
+      android:scaleY="0.9166667"
+      android:translateX="5"
+      android:translateY="5">
+
+      <!-- Escudo institucional -->
+      <path
+          android:fillColor="#103829"
+          android:strokeColor="#E5BB69"
+          android:strokeWidth="2.5"
+          android:pathData="M60,22 L92,35 V64 Q90,84 60,98 Q30,84 28,64 V35 Z" />
+
+      <!-- Birrete -->
+      <path
+          android:fillColor="#E5BB69"
+          android:pathData="M30,49 L60,35 L90,49 L60,63 Z" />
+
+      <!-- Base del birrete -->
+      <path
+          android:fillColor="#E5BB69"
+          android:pathData="M42,59 L60,67 L78,59 V75 Q60,87 42,75 Z" />
+
+      <!-- Cordón -->
+      <path
+          android:strokeColor="#E5BB69"
+          android:strokeWidth="2.5"
+          android:strokeLineCap="round"
+          android:pathData="M86,51 V74" />
+
+      <!-- Borla -->
+      <path
+          android:fillColor="#E5BB69"
+          android:pathData="M86,71 L90,79 L82,79 Z" />
+
+  </group>
+</vector>
