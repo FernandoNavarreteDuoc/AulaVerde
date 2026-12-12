@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     id("org.jetbrains.kotlin.android")
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -73,6 +74,16 @@ dependencies {
     // DataStore - Persistencia de sesión
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Room - Base de datos local
+
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+
+    // WorkManager - Sincronización automática
+
+    implementation(libs.androidx.work.runtime.ktx)
 
     // Pruebas
 

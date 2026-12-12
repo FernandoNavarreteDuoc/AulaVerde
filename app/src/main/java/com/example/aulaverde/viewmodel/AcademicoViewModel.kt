@@ -1,30 +1,46 @@
 package com.example.aulaverde.viewmodel
 
+import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.aulaverde.data.*
+import com.example.aulaverde.network.NetworkMonitor
 import com.example.aulaverde.repository.ApiAcademicoRepository
 import com.example.aulaverde.repository.ProfesorRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import retrofit2.Response
 import java.time.LocalDate
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
-class AcademicoViewModel : ViewModel() {
+class AcademicoViewModel(
+    application: Application
+) : AndroidViewModel(application) {
 
-    private val repository = ApiAcademicoRepository()
+    private val repository =
+        ApiAcademicoRepository(application)
 
-    // Datos de la sesión
+    private val networkMonitor =
+        NetworkMonitor(application)
+
+    // Datos de sesión
 
     private var token: String? = null
 
     private var usuario: UsuarioDTO? = null
 
     private var trabajo: Job? = null
+
+    private var observadorCursos: Job? = null
+
+    private var observadorPendientes: Job? = null
 
     val esDocenteOInstructor: Boolean
         get() = usuario?.rol?.nombre in listOf(
@@ -63,7 +79,7 @@ class AcademicoViewModel : ViewModel() {
     var evaluacionSeleccionada by mutableStateOf<EvaluacionDTO?>(null)
         private set
 
-    // Estados de carga y mensajes
+    // Estados de carga
 
     var cargando by mutableStateOf(false)
         private set
@@ -72,6 +88,11 @@ class AcademicoViewModel : ViewModel() {
         private set
 
     var mensaje by mutableStateOf<String?>(null)
+        private set
+
+    // Sincronización
+
+    var cursosPendientes by mutableStateOf(0)
         private set
 
     // ========================================
@@ -88,12 +109,21 @@ class AcademicoViewModel : ViewModel() {
         this.token = token
         this.usuario = usuario
 
+        observarDatosLocales(usuario.id)
+
         cargarDatos()
     }
 
     fun cerrarSesion() {
 
         trabajo?.cancel()
+        trabajo = null
+
+        observadorCursos?.cancel()
+        observadorCursos = null
+
+        observadorPendientes?.cancel()
+        observadorPendientes = null
 
         token = null
         usuario = null
@@ -109,22 +139,81 @@ class AcademicoViewModel : ViewModel() {
         rubricaSeleccionada = null
         evaluacionSeleccionada = null
 
+        cursosPendientes = 0
+
         cargando = false
         error = null
         mensaje = null
     }
 
-    // Compatibilidad temporal con MainActivity
-
     fun configurarProfesorRepository(
         repo: ProfesorRepository
     ) {
-        // Ya no se utiliza Room para los datos académicos
+        // Compatibilidad con MainActivity.
     }
+
+    // ========================================
+    // OBSERVAR ROOM
+    // ========================================
+
+    private fun observarDatosLocales(cuentaId: Int) {
+
+        observadorCursos?.cancel()
+        observadorPendientes?.cancel()
+
+        observadorCursos = viewModelScope.launch {
+
+            repository.observarCursosLocales(
+                cuentaId
+            ).collect { lista ->
+
+                cursos = lista
+
+                val seleccionado = cursoSeleccionado
+
+                if (seleccionado != null) {
+
+                    cursoSeleccionado = lista.find {
+                        it.id == seleccionado.id
+                    }
+
+                    if (cursoSeleccionado == null) {
+
+                        matriculas = emptyList()
+                        evaluaciones = emptyList()
+                        calificaciones = emptyList()
+
+                        evaluacionSeleccionada = null
+                        rubricaSeleccionada = null
+                    }
+                }
+            }
+        }
+
+        observadorPendientes = viewModelScope.launch {
+
+            repository.observarCursosPendientes(
+                cuentaId
+            ).collect { cantidad ->
+
+                cursosPendientes = cantidad
+            }
+        }
+    }
+
+    fun esCursoLocal(curso: CursoDTO): Boolean {
+
+        return (curso.id ?: 0) < 0
+    }
+
+    // ========================================
+    // CARGAR DATOS
+    // ========================================
 
     fun recargarEstudiantes() {
 
-        if (!esDocenteOInstructor) return
+        if (!comprobarPermisos()) return
+        if (!comprobarConexion()) return
 
         ejecutar {
 
@@ -134,15 +223,29 @@ class AcademicoViewModel : ViewModel() {
         }
     }
 
-    // ========================================
-    // CARGAR DATOS INICIALES
-    // ========================================
-
     fun cargarDatos() {
 
         val usuarioActual = usuario ?: return
 
         ejecutar { tokenActual ->
+
+            cursos = repository.obtenerCursosLocales(
+                usuarioActual.id
+            )
+
+            if (!networkMonitor.comprobarConexion()) {
+
+                mensaje = if (cursos.isEmpty()) {
+
+                    "No hay cursos almacenados localmente"
+
+                } else {
+
+                    "Mostrando cursos almacenados sin conexión"
+                }
+
+                return@ejecutar
+            }
 
             if (esDocenteOInstructor) {
 
@@ -173,7 +276,7 @@ class AcademicoViewModel : ViewModel() {
                         tokenActual,
                         usuarioActual.id
                     )
-                )
+                ).filter { it.activo != false }
 
                 matriculas = obtenerDatos(
                     repository.listarMatriculasPorEstudiante(
@@ -219,6 +322,7 @@ class AcademicoViewModel : ViewModel() {
         val usuarioId = usuario?.id ?: return
 
         if (nombre.isBlank()) {
+
             error = "Ingresa el nombre del curso"
             return
         }
@@ -230,17 +334,32 @@ class AcademicoViewModel : ViewModel() {
                 descripcion = descripcion.trim()
             )
 
-            val creado = obtenerDatos(
-                repository.crearCurso(
-                    tokenActual,
+            if (!networkMonitor.comprobarConexion()) {
+
+                repository.crearCursoLocal(
                     usuarioId,
                     nuevoCurso
                 )
+
+                mensaje =
+                    "Curso guardado sin conexión. Pendiente de sincronización."
+
+            } else {
+
+                obtenerDatos(
+                    repository.crearCurso(
+                        tokenActual,
+                        usuarioId,
+                        nuevoCurso
+                    )
+                )
+
+                mensaje = "Curso creado correctamente"
+            }
+
+            cursos = repository.obtenerCursosLocales(
+                usuarioId
             )
-
-            cursos = cursos + creado
-
-            mensaje = "Curso creado correctamente"
         }
     }
 
@@ -248,18 +367,43 @@ class AcademicoViewModel : ViewModel() {
 
         val cursoId = curso.id ?: return
 
+        if (cargando) return
+
+        cursoSeleccionado = curso
+
+        evaluacionSeleccionada = null
+        rubricaSeleccionada = null
+
+        evaluaciones = emptyList()
+
+        if (esDocenteOInstructor) {
+
+            matriculas = emptyList()
+            calificaciones = emptyList()
+        }
+
+        error = null
+        mensaje = null
+
+        if (cursoId < 0) {
+
+            mensaje =
+                "Este curso está pendiente de sincronización"
+
+            return
+        }
+
+        if (!networkMonitor.comprobarConexion()) {
+
+            mensaje =
+                "Mostrando información local del curso"
+
+            return
+        }
+
         ejecutar { tokenActual ->
 
-            cursoSeleccionado = curso
-
-            evaluacionSeleccionada = null
-            rubricaSeleccionada = null
-            evaluaciones = emptyList()
-
             if (esDocenteOInstructor) {
-
-                matriculas = emptyList()
-                calificaciones = emptyList()
 
                 matriculas = obtenerDatos(
                     repository.listarMatriculasPorCurso(
@@ -288,33 +432,67 @@ class AcademicoViewModel : ViewModel() {
 
         val id = curso.id ?: return
 
+        val cuentaId = usuario?.id ?: return
+
         if (nombre.isBlank()) {
+
             error = "El nombre es obligatorio"
             return
         }
 
         ejecutar { tokenActual ->
 
-            val actualizado = obtenerDatos(
-                repository.actualizarCurso(
-                    tokenActual,
+            val tienePendientes =
+                repository.cursoTieneCambiosPendientes(
+                    cuentaId,
+                    id
+                )
+
+            val actualizado = if (
+                id < 0 ||
+                tienePendientes ||
+                !networkMonitor.comprobarConexion()
+            ) {
+
+                val local = repository.actualizarCursoLocal(
+                    cuentaId,
                     id,
-                    curso.copy(
-                        nombre = nombre.trim(),
-                        descripcion = descripcion.trim()
+                    nombre,
+                    descripcion
+                )
+
+                mensaje =
+                    "Cambios guardados localmente. Pendientes de sincronización."
+
+                local
+
+            } else {
+
+                val remoto = obtenerDatos(
+                    repository.actualizarCurso(
+                        tokenActual,
+                        id,
+                        curso.copy(
+                            nombre = nombre.trim(),
+                            descripcion = descripcion.trim()
+                        ),
+                        cuentaId
                     )
                 )
+
+                mensaje = "Curso actualizado correctamente"
+
+                remoto
+            }
+
+            cursos = repository.obtenerCursosLocales(
+                cuentaId
             )
 
-            cursos = cursos.map {
-                if (it.id == id) actualizado else it
-            }
-
             if (cursoSeleccionado?.id == id) {
+
                 cursoSeleccionado = actualizado
             }
-
-            mensaje = "Curso actualizado correctamente"
         }
     }
 
@@ -324,18 +502,52 @@ class AcademicoViewModel : ViewModel() {
 
         val id = curso.id ?: return
 
+        val cuentaId = usuario?.id ?: return
+
         ejecutar { tokenActual ->
 
-            comprobarRespuesta(
-                repository.desactivarCurso(
-                    tokenActual,
+            val tienePendientes =
+                repository.cursoTieneCambiosPendientes(
+                    cuentaId,
                     id
                 )
-            )
 
-            cursos = cursos.filterNot {
-                it.id == id
+            if (
+                id < 0 ||
+                tienePendientes ||
+                !networkMonitor.comprobarConexion()
+            ) {
+
+                repository.eliminarCursoLocal(
+                    cuentaId,
+                    id
+                )
+
+                mensaje = if (id < 0) {
+
+                    "Curso local eliminado correctamente"
+
+                } else {
+
+                    "Curso desactivado localmente. Pendiente de sincronización."
+                }
+
+            } else {
+
+                comprobarRespuesta(
+                    repository.desactivarCurso(
+                        tokenActual,
+                        id,
+                        cuentaId
+                    )
+                )
+
+                mensaje = "Curso desactivado correctamente"
             }
+
+            cursos = repository.obtenerCursosLocales(
+                cuentaId
+            )
 
             if (cursoSeleccionado?.id == id) {
 
@@ -347,8 +559,6 @@ class AcademicoViewModel : ViewModel() {
                 evaluaciones = emptyList()
                 calificaciones = emptyList()
             }
-
-            mensaje = "Curso desactivado correctamente"
         }
     }
 
@@ -361,9 +571,18 @@ class AcademicoViewModel : ViewModel() {
         if (!comprobarPermisos()) return
 
         val cursoId = cursoSeleccionado?.id ?: run {
+
             error = "Selecciona un curso"
             return
         }
+
+        if (cursoId < 0) {
+
+            error = "Debes sincronizar el curso primero"
+            return
+        }
+
+        if (!comprobarConexion()) return
 
         if (matriculas.any {
                 it.estudianteId == estudianteId &&
@@ -371,6 +590,7 @@ class AcademicoViewModel : ViewModel() {
                         it.activo != false
             }
         ) {
+
             error = "El estudiante ya está matriculado"
             return
         }
@@ -403,6 +623,7 @@ class AcademicoViewModel : ViewModel() {
     fun eliminarMatricula(matricula: MatriculaDTO) {
 
         if (!comprobarPermisos()) return
+        if (!comprobarConexion()) return
 
         val id = matricula.id ?: return
 
@@ -416,6 +637,7 @@ class AcademicoViewModel : ViewModel() {
             )
 
             matriculas = matriculas.filterNot {
+
                 it.id == id
             }
 
@@ -428,6 +650,7 @@ class AcademicoViewModel : ViewModel() {
     ): String {
 
         val estudiante = estudiantes.find {
+
             it.id == estudianteId
         }
 
@@ -452,15 +675,18 @@ class AcademicoViewModel : ViewModel() {
     ) {
 
         if (!comprobarPermisos()) return
+        if (!comprobarConexion()) return
 
         val usuarioId = usuario?.id ?: return
 
         if (nombre.isBlank()) {
+
             error = "Ingresa el nombre de la rúbrica"
             return
         }
 
         if (criterios.isEmpty()) {
+
             error = "Agrega al menos un criterio"
             return
         }
@@ -471,6 +697,7 @@ class AcademicoViewModel : ViewModel() {
                         it.niveles.isEmpty()
             }
         ) {
+
             error = "Revisa los criterios y niveles de desempeño"
             return
         }
@@ -485,6 +712,7 @@ class AcademicoViewModel : ViewModel() {
                 }
             }
         ) {
+
             error = "Los niveles de desempeño no son válidos"
             return
         }
@@ -519,6 +747,7 @@ class AcademicoViewModel : ViewModel() {
     fun eliminarRubrica(rubrica: RubricaDTO) {
 
         if (!comprobarPermisos()) return
+        if (!comprobarConexion()) return
 
         val id = rubrica.id ?: return
 
@@ -532,10 +761,12 @@ class AcademicoViewModel : ViewModel() {
             )
 
             rubricas = rubricas.filterNot {
+
                 it.id == id
             }
 
             if (rubricaSeleccionada?.id == id) {
+
                 rubricaSeleccionada = null
             }
 
@@ -558,23 +789,37 @@ class AcademicoViewModel : ViewModel() {
         if (!comprobarPermisos()) return
 
         val cursoId = cursoSeleccionado?.id ?: run {
+
             error = "Selecciona un curso"
             return
         }
 
+        if (cursoId < 0) {
+
+            error = "Debes sincronizar el curso primero"
+            return
+        }
+
+        if (!comprobarConexion()) return
+
         if (nombre.isBlank()) {
+
             error = "Ingresa el nombre de la evaluación"
             return
         }
 
         if (exigencia !in 1..100) {
+
             error = "La exigencia debe estar entre 1 y 100"
             return
         }
 
         try {
+
             LocalDate.parse(fecha)
+
         } catch (e: Exception) {
+
             error = "La fecha debe tener formato yyyy-MM-dd"
             return
         }
@@ -606,6 +851,8 @@ class AcademicoViewModel : ViewModel() {
     fun seleccionarEvaluacion(
         evaluacion: EvaluacionDTO
     ) {
+
+        if (!comprobarConexion()) return
 
         val id = evaluacion.id ?: return
 
@@ -640,6 +887,7 @@ class AcademicoViewModel : ViewModel() {
     ) {
 
         if (!comprobarPermisos()) return
+        if (!comprobarConexion()) return
 
         val id = evaluacion.id ?: return
 
@@ -653,6 +901,7 @@ class AcademicoViewModel : ViewModel() {
             )
 
             evaluaciones = evaluaciones.filterNot {
+
                 it.id == id
             }
 
@@ -678,13 +927,16 @@ class AcademicoViewModel : ViewModel() {
     ) {
 
         if (!comprobarPermisos()) return
+        if (!comprobarConexion()) return
 
         val evaluacionId = evaluacionSeleccionada?.id ?: run {
+
             error = "Selecciona una evaluación"
             return
         }
 
         val rubrica = rubricaSeleccionada ?: run {
+
             error = "No hay una rúbrica seleccionada"
             return
         }
@@ -694,6 +946,7 @@ class AcademicoViewModel : ViewModel() {
                         it.cursoId == evaluacionSeleccionada?.cursoId
             }
         ) {
+
             error = "Selecciona una matrícula válida"
             return
         }
@@ -703,6 +956,7 @@ class AcademicoViewModel : ViewModel() {
                         it.evaluacionId == evaluacionId
             }
         ) {
+
             error = "El estudiante ya tiene una calificación"
             return
         }
@@ -713,6 +967,7 @@ class AcademicoViewModel : ViewModel() {
         for (criterio in rubrica.criterios) {
 
             val criterioId = criterio.id ?: run {
+
                 error = "Criterio inválido"
                 return
             }
@@ -720,6 +975,7 @@ class AcademicoViewModel : ViewModel() {
             val nivelId = nivelesSeleccionados[criterioId]
 
             val nivel = criterio.niveles.find {
+
                 it.id == nivelId
             }
 
@@ -771,6 +1027,7 @@ class AcademicoViewModel : ViewModel() {
             .mapNotNull { it.id }
 
         return calificaciones.filter {
+
             it.matriculaId in idsMatriculas
         }
     }
@@ -797,6 +1054,19 @@ class AcademicoViewModel : ViewModel() {
         return true
     }
 
+    private fun comprobarConexion(): Boolean {
+
+        if (!networkMonitor.comprobarConexion()) {
+
+            error =
+                "Esta función requiere conexión a Internet"
+
+            return false
+        }
+
+        return true
+    }
+
     private fun ejecutar(
         accion: suspend (String) -> Unit
     ) {
@@ -814,7 +1084,11 @@ class AcademicoViewModel : ViewModel() {
         error = null
         mensaje = null
 
-        trabajo = viewModelScope.launch {
+        trabajo = viewModelScope.launch(
+            start = CoroutineStart.LAZY
+        ) {
+
+            val trabajoActual = coroutineContext[Job]
 
             try {
 
@@ -824,16 +1098,41 @@ class AcademicoViewModel : ViewModel() {
 
                 throw e
 
+            } catch (e: SocketTimeoutException) {
+
+                if (trabajo === trabajoActual) {
+
+                    error =
+                        "El servidor está tardando en responder. Intenta nuevamente."
+                }
+
+            } catch (e: UnknownHostException) {
+
+                if (trabajo === trabajoActual) {
+
+                    error =
+                        "No se pudo establecer conexión con el servidor"
+                }
+
             } catch (e: Exception) {
 
-                error = e.message
-                    ?: "No se pudo conectar con el servidor"
+                if (trabajo === trabajoActual) {
+
+                    error = e.message
+                        ?: "No se pudo conectar con el servidor"
+                }
 
             } finally {
 
-                cargando = false
+                if (trabajo === trabajoActual) {
+
+                    cargando = false
+                    trabajo = null
+                }
             }
         }
+
+        trabajo?.start()
     }
 
     private fun <T> obtenerDatos(
