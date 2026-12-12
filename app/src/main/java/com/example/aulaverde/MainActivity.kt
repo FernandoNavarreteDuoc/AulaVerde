@@ -1,4 +1,3 @@
-
 package com.example.aulaverde
 
 import android.os.Bundle
@@ -43,6 +42,14 @@ class MainActivity : ComponentActivity() {
 
                 val documentoViewModel: DocumentoViewModel =
                     viewModel()
+
+                // VIEWMODEL DE CONEXIÓN
+
+                val networkViewModel: NetworkViewModel =
+                    viewModel()
+
+                val isConnected by
+                networkViewModel.isConnected.collectAsState()
 
                 var pantallaActual by remember {
                     mutableStateOf("bienvenida")
@@ -219,18 +226,27 @@ class MainActivity : ComponentActivity() {
 
                         topBar = {
 
-                            AulaVerdeTopBar(
+                            Column {
 
-                                rolUsuario = rolEtiqueta,
+                                AulaVerdeTopBar(
 
-                                onPerfilClick = {
-                                    navegar("perfil")
-                                },
+                                    rolUsuario = rolEtiqueta,
 
-                                onCerrarSesion = {
-                                    cerrarSesion()
-                                }
-                            )
+                                    onPerfilClick = {
+                                        navegar("perfil")
+                                    },
+
+                                    onCerrarSesion = {
+                                        cerrarSesion()
+                                    }
+                                )
+
+                                // INDICADOR DE CONEXIÓN
+
+                                NetworkStatusBanner(
+                                    isConnected = isConnected
+                                )
+                            }
                         },
 
                         // BARRA INFERIOR
@@ -396,50 +412,78 @@ class MainActivity : ComponentActivity() {
 
                     // PANTALLAS SIN SESIÓN
 
-                    when (pantallaActual) {
+                    Scaffold(
 
-                        // BIENVENIDA
+                        topBar = {
 
-                        "bienvenida" -> BienvenidaScreen(
+                            if (!isConnected) {
 
-                            onLoginClick = {
-                                navegar("login")
-                            },
+                                Column(
+                                    modifier = Modifier
+                                        .statusBarsPadding()
+                                ) {
 
-                            onRegistroClick = {
-                                navegar("registro")
+                                    NetworkStatusBanner(
+                                        isConnected = isConnected
+                                    )
+                                }
                             }
-                        )
+                        }
 
-                        // LOGIN
+                    ) { paddingValues ->
 
-                        "login" -> LoginScreen(
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(paddingValues)
+                        ) {
 
-                            onVolverClick = {
-                                navegar("bienvenida")
-                            },
+                            when (pantallaActual) {
 
-                            onRegistroClick = {
-                                navegar("registro")
-                            },
+                                // BIENVENIDA
 
-                            viewModel = authViewModel
-                        )
+                                "bienvenida" -> BienvenidaScreen(
 
-                        // REGISTRO
+                                    onLoginClick = {
+                                        navegar("login")
+                                    },
 
-                        "registro" -> RegistroScreen(
+                                    onRegistroClick = {
+                                        navegar("registro")
+                                    }
+                                )
 
-                            onVolverClick = {
-                                navegar("bienvenida")
-                            },
+                                // LOGIN
 
-                            viewModel = authViewModel
-                        )
+                                "login" -> LoginScreen(
 
-                        else -> LaunchedEffect(Unit) {
+                                    onVolverClick = {
+                                        navegar("bienvenida")
+                                    },
 
-                            pantallaActual = "bienvenida"
+                                    onRegistroClick = {
+                                        navegar("registro")
+                                    },
+
+                                    viewModel = authViewModel
+                                )
+
+                                // REGISTRO
+
+                                "registro" -> RegistroScreen(
+
+                                    onVolverClick = {
+                                        navegar("bienvenida")
+                                    },
+
+                                    viewModel = authViewModel
+                                )
+
+                                else -> LaunchedEffect(Unit) {
+
+                                    pantallaActual = "bienvenida"
+                                }
+                            }
                         }
                     }
                 }
