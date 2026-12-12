@@ -34,6 +34,17 @@ object RetrofitClient {
     val apiService: ApiService =
         retrofit.create(ApiService::class.java)
 
+    val apiSinReintentos: ApiService = retrofit.newBuilder()
+        .client(
+            client.newBuilder()
+                .retryOnConnectionFailure(false)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+        )
+        .build()
+        .create(ApiService::class.java)
+
     val documentoApi: DocumentoApi =
         retrofit.create(DocumentoApi::class.java)
 

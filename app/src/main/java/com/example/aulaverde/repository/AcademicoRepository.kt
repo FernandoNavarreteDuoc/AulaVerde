@@ -6,6 +6,7 @@ import com.example.aulaverde.api.RetrofitClient
 import com.example.aulaverde.data.*
 import com.example.aulaverde.local.database.AulaVerdeDatabase
 import com.example.aulaverde.local.entity.CursoEntity
+import com.example.aulaverde.sync.SyncManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
 import retrofit2.Response
@@ -13,6 +14,8 @@ import java.io.IOException
 import java.time.LocalDate
 
 class ApiAcademicoRepository(context: Context) {
+
+    private val appContext = context.applicationContext
 
     private val api = RetrofitClient.apiService
 
@@ -187,6 +190,11 @@ class ApiAcademicoRepository(context: Context) {
             nuevoCurso
         ).toInt()
 
+        SyncManager.programarSincronizacion(
+            appContext,
+            cuentaId
+        )
+
         return convertirADTO(
             nuevoCurso.copy(idLocal = idLocal)
         )
@@ -207,7 +215,7 @@ class ApiAcademicoRepository(context: Context) {
             "El nombre del curso es obligatorio"
         }
 
-        return database.withTransaction {
+        val resultado = database.withTransaction {
 
             val curso = if (id < 0) {
 
@@ -225,6 +233,12 @@ class ApiAcademicoRepository(context: Context) {
             } ?: throw IllegalStateException(
                 "No se encontró el curso local"
             )
+
+            check(
+                curso.operacionPendiente != "REVISAR_CREACION"
+            ) {
+                "La creación está pendiente de confirmación. No se puede editar todavía."
+            }
 
             check(curso.activo != false) {
                 "El curso está desactivado"
@@ -246,6 +260,13 @@ class ApiAcademicoRepository(context: Context) {
 
             convertirADTO(actualizado)
         }
+
+        SyncManager.programarSincronizacion(
+            appContext,
+            cuentaId
+        )
+
+        return resultado
     }
 
     // ========================================
@@ -276,6 +297,12 @@ class ApiAcademicoRepository(context: Context) {
                 "No se encontró el curso local"
             )
 
+            check(
+                curso.operacionPendiente != "REVISAR_CREACION"
+            ) {
+                "La creación está pendiente de confirmación. No se puede eliminar todavía."
+            }
+
             if (curso.idRemoto == null) {
 
                 cursoDao.eliminarCursoNoSincronizado(
@@ -291,7 +318,23 @@ class ApiAcademicoRepository(context: Context) {
                 )
             }
         }
+
+        SyncManager.programarSincronizacion(
+            appContext,
+            cuentaId
+        )
     }
+
+    // ========================================
+    // ESTADOS DE SINCRONIZACIÓN
+    // ========================================
+
+    fun observarCursosEnRevision(cuentaId: Int) =
+        cursoDao.observarCursos(cuentaId).map { cursos ->
+            cursos.count {
+                it.operacionPendiente == "REVISAR_CREACION"
+            }
+        }
 
     suspend fun cursoTieneCambiosPendientes(
         cuentaId: Int,

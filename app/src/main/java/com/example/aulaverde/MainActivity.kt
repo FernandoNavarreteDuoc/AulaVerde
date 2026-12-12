@@ -29,21 +29,21 @@ class MainActivity : ComponentActivity() {
 
         val profesorRepository = ProfesorRepository()
 
-        val sessionManager = SessionManager(applicationContext)
+        val sessionManager =
+            SessionManager(applicationContext)
 
         setContent {
 
             AulaVerdeTheme {
 
-                val authViewModel: AuthViewModel = viewModel()
+                val authViewModel: AuthViewModel =
+                    viewModel()
 
                 val academicoViewModel: AcademicoViewModel =
                     viewModel()
 
                 val documentoViewModel: DocumentoViewModel =
                     viewModel()
-
-                // VIEWMODEL DE CONEXIÓN
 
                 val networkViewModel: NetworkViewModel =
                     viewModel()
@@ -55,11 +55,14 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf("bienvenida")
                 }
 
-                val profesor = authViewModel.profesorAutenticado
+                val profesor =
+                    authViewModel.profesorAutenticado
 
-                val usuario = authViewModel.usuarioAutenticado
+                val usuario =
+                    authViewModel.usuarioAutenticado
 
-                val token = authViewModel.token
+                val token =
+                    authViewModel.token
 
                 // CONFIGURAR REPOSITORIO Y SESIÓN LOCAL
 
@@ -74,7 +77,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // RECUPERAR SESIÓN Y CONFIGURAR VIEWMODELS
+                // RECUPERAR SESIÓN
 
                 LaunchedEffect(
                     token,
@@ -156,7 +159,7 @@ class MainActivity : ComponentActivity() {
                     "editarPerfil"
                 )
 
-                // MOSTRAR ERRORES DE SESIÓN
+                // ERRORES DE SESIÓN
 
                 authViewModel.errorSesion?.let { mensaje ->
 
@@ -168,10 +171,12 @@ class MainActivity : ComponentActivity() {
                         },
 
                         title = {
+
                             Text("Sesión")
                         },
 
                         text = {
+
                             Text(mensaje)
                         },
 
@@ -180,7 +185,8 @@ class MainActivity : ComponentActivity() {
                             TextButton(
                                 onClick = {
 
-                                    authViewModel.limpiarErrorSesion()
+                                    authViewModel
+                                        .limpiarErrorSesion()
                                 }
                             ) {
 
@@ -190,7 +196,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // PANTALLA DE CARGA DE SESIÓN
+                // PANTALLA DE CARGA
 
                 if (
                     authViewModel.recuperandoSesion ||
@@ -226,27 +232,38 @@ class MainActivity : ComponentActivity() {
 
                         topBar = {
 
-                            Column {
+                            AulaVerdeTopBar(
 
-                                AulaVerdeTopBar(
+                                rolUsuario = rolEtiqueta,
 
-                                    rolUsuario = rolEtiqueta,
+                                onPerfilClick = {
+                                    navegar("perfil")
+                                },
 
-                                    onPerfilClick = {
-                                        navegar("perfil")
-                                    },
+                                onCerrarSesion = {
+                                    cerrarSesion()
+                                },
 
-                                    onCerrarSesion = {
-                                        cerrarSesion()
-                                    }
-                                )
+                                isConnected = isConnected,
 
-                                // INDICADOR DE CONEXIÓN
+                                cursosPendientes = if (
+                                    esDocente
+                                ) {
+                                    academicoViewModel
+                                        .cursosPendientes
+                                } else {
+                                    0
+                                },
 
-                                NetworkStatusBanner(
-                                    isConnected = isConnected
-                                )
-                            }
+                                cursosEnRevision = if (
+                                    esDocente
+                                ) {
+                                    academicoViewModel
+                                        .cursosEnRevision
+                                } else {
+                                    0
+                                }
+                            )
                         },
 
                         // BARRA INFERIOR
@@ -255,9 +272,11 @@ class MainActivity : ComponentActivity() {
 
                             AulaVerdeBottomBar(
 
-                                pantallaActual = pantallaActual,
+                                pantallaActual =
+                                    pantallaActual,
 
-                                esDocenteOInstructor = esDocente,
+                                esDocenteOInstructor =
+                                    esDocente,
 
                                 onInicioClick = {
                                     navegar("home")
@@ -291,11 +310,14 @@ class MainActivity : ComponentActivity() {
 
                                 "home" -> HomeScreen(
 
-                                    nombreProfesor = profesor.nombre,
+                                    nombreProfesor =
+                                        profesor.nombre,
 
-                                    rolEtiqueta = rolEtiqueta,
+                                    rolEtiqueta =
+                                        rolEtiqueta,
 
-                                    esDocente = esDocente,
+                                    esDocente =
+                                        esDocente,
 
                                     academicoViewModel =
                                         academicoViewModel,
@@ -324,7 +346,8 @@ class MainActivity : ComponentActivity() {
 
                                         RubricasScreen(
 
-                                            rolEtiqueta = rolEtiqueta,
+                                            rolEtiqueta =
+                                                rolEtiqueta,
 
                                             viewModel =
                                                 academicoViewModel
@@ -350,7 +373,8 @@ class MainActivity : ComponentActivity() {
 
                                 "documentos" -> DocumentManagementScreen(
 
-                                    viewModel = documentoViewModel
+                                    viewModel =
+                                        documentoViewModel
                                 )
 
                                 // PERFIL
@@ -381,19 +405,23 @@ class MainActivity : ComponentActivity() {
                                             apellido,
                                             onGuardado ->
 
-                                        authViewModel.actualizarDatosPerfil(
+                                        authViewModel
+                                            .actualizarDatosPerfil(
 
-                                            nuevoNombre = nombre,
+                                                nuevoNombre =
+                                                    nombre,
 
-                                            nuevoApellido = apellido,
+                                                nuevoApellido =
+                                                    apellido,
 
-                                            onExito = {
+                                                onExito = {
 
-                                                onGuardado()
+                                                    onGuardado()
 
-                                                pantallaActual = "perfil"
-                                            }
-                                        )
+                                                    pantallaActual =
+                                                        "perfil"
+                                                }
+                                            )
                                     },
 
                                     onVolverClick = {

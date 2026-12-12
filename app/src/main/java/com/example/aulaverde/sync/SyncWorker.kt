@@ -1,4 +1,3 @@
-
 package com.example.aulaverde.sync
 
 import android.content.Context
@@ -27,7 +26,7 @@ class SyncWorker(
     private val sessionManager =
         SessionManager(context)
 
-    private val api = RetrofitClient.apiService
+    private val api = RetrofitClient.apiSinReintentos
 
     companion object {
 
