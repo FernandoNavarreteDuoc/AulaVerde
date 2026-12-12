@@ -1,3 +1,4 @@
+
 package com.example.aulaverde.viewmodel
 
 import androidx.compose.runtime.*
@@ -7,6 +8,9 @@ import com.example.aulaverde.data.*
 import com.example.aulaverde.repository.ProfesorRepository
 import com.example.aulaverde.validation.AuthValidator
 import kotlinx.coroutines.*
+import com.example.aulaverde.session.SessionManager
+import android.util.Base64
+import org.json.JSONObject
 
 class AuthViewModel : ViewModel() {
 
@@ -14,20 +18,114 @@ class AuthViewModel : ViewModel() {
     private var trabajoLogin: Job? = null
     private var trabajoPerfil: Job? = null
 
+    private var sessionManager: SessionManager? = null
+    private var tipoToken = "Bearer"
+    private var sesionConfigurada = false
+
+    var recuperandoSesion by mutableStateOf(true)
+        private set
+
+    var cerrandoSesion by mutableStateOf(false)
+        private set
+
+    var errorSesion by mutableStateOf<String?>(null)
+        private set
+
+    // Configurar persistencia de sesión
+
+    fun configurarSesionLocal(manager: SessionManager) {
+
+        if (sesionConfigurada) return
+
+        sesionConfigurada = true
+        sessionManager = manager
+
+        viewModelScope.launch {
+            try {
+
+                val sesion = manager.obtenerSesion()
+
+                if (sesion != null) {
+
+                    if (tokenVigente(sesion.token) && sesion.usuario.activo) {
+
+                        tipoToken = sesion.tipoToken
+                        guardarUsuario(sesion.usuario)
+                        token = sesion.token
+
+                    } else {
+
+                        manager.cerrarSesion()
+                    }
+                }
+
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+
+                errorSesion =
+                    "No se pudo recuperar la sesión guardada."
+
+            } finally {
+
+                recuperandoSesion = false
+            }
+        }
+    }
+
+    // Comprobar expiración del token JWT
+
+    private fun tokenVigente(jwt: String): Boolean {
+
+        return try {
+
+            val partes = jwt.split(".")
+
+            if (partes.size != 3) return false
+
+            val contenido = String(
+                Base64.decode(
+                    partes[1],
+                    Base64.URL_SAFE or Base64.NO_WRAP
+                ),
+                Charsets.UTF_8
+            )
+
+            val datos = JSONObject(contenido)
+
+            datos.getLong("exp") >
+                    System.currentTimeMillis() / 1000
+
+        } catch (e: Exception) {
+
+            false
+        }
+    }
+
+    fun limpiarErrorSesion() {
+        errorSesion = null
+    }
+
     // Registro
 
     var nombre by mutableStateOf("")
         private set
+
     var apellido by mutableStateOf("")
         private set
+
     var correo by mutableStateOf("")
         private set
+
     var contrasena by mutableStateOf("")
         private set
+
     var confirmarContrasena by mutableStateOf("")
         private set
+
     var rolSeleccionado by mutableStateOf(RolUsuario.ESTUDIANTE)
         private set
+
     var codigoAutorizacion by mutableStateOf("")
         private set
 
@@ -35,18 +133,25 @@ class AuthViewModel : ViewModel() {
 
     var errorNombre by mutableStateOf<String?>(null)
         private set
+
     var errorApellido by mutableStateOf<String?>(null)
         private set
+
     var errorCorreo by mutableStateOf<String?>(null)
         private set
+
     var errorContrasena by mutableStateOf<String?>(null)
         private set
+
     var errorConfirmacion by mutableStateOf<String?>(null)
         private set
+
     var errorCodigoAutorizacion by mutableStateOf<String?>(null)
         private set
+
     var mensajeRegistro by mutableStateOf<String?>(null)
         private set
+
     var registrando by mutableStateOf(false)
         private set
 
@@ -54,10 +159,13 @@ class AuthViewModel : ViewModel() {
 
     var correoLogin by mutableStateOf("")
         private set
+
     var contrasenaLogin by mutableStateOf("")
         private set
+
     var errorLogin by mutableStateOf<String?>(null)
         private set
+
     var iniciandoSesion by mutableStateOf(false)
         private set
 
@@ -65,8 +173,10 @@ class AuthViewModel : ViewModel() {
 
     var usuarioAutenticado by mutableStateOf<UsuarioDTO?>(null)
         private set
+
     var profesorAutenticado by mutableStateOf<Profesor?>(null)
         private set
+
     var token by mutableStateOf<String?>(null)
         private set
 
@@ -74,6 +184,7 @@ class AuthViewModel : ViewModel() {
 
     var errorEditarPerfil by mutableStateOf<String?>(null)
         private set
+
     var guardandoPerfil by mutableStateOf(false)
         private set
 
@@ -139,13 +250,15 @@ class AuthViewModel : ViewModel() {
             "Ingresa tu apellido"
         } else null
 
-        errorCorreo = AuthValidator.validarCorreo(correo.trim())
+        errorCorreo =
+            AuthValidator.validarCorreo(correo.trim())
 
         errorContrasena =
             AuthValidator.validarContrasena(contrasena)
 
         errorConfirmacion = AuthValidator.validarConfirmacion(
-            contrasena, confirmarContrasena
+            contrasena,
+            confirmarContrasena
         )
 
         errorCodigoAutorizacion = if (
@@ -184,7 +297,9 @@ class AuthViewModel : ViewModel() {
             .takeIf { rol != "ESTUDIANTE" }
 
         viewModelScope.launch {
+
             try {
+
                 val respuesta = repository.registrar(
                     nuevoNombre,
                     nuevoApellido,
@@ -195,8 +310,11 @@ class AuthViewModel : ViewModel() {
                 )
 
                 when {
+
                     respuesta.isSuccessful -> {
+
                         limpiarFormulario()
+
                         mensajeRegistro =
                             "Usuario registrado correctamente"
                     }
@@ -206,7 +324,8 @@ class AuthViewModel : ViewModel() {
                             "Código de autorización incorrecto"
 
                     respuesta.code() == 409 ->
-                        errorCorreo = "El correo ya está registrado"
+                        errorCorreo =
+                            "El correo ya está registrado"
 
                     respuesta.code() == 400 ->
                         mensajeRegistro = "Datos inválidos"
@@ -215,14 +334,18 @@ class AuthViewModel : ViewModel() {
                         mensajeRegistro = "Servicio no disponible"
 
                     else ->
-                        mensajeRegistro = "Error: ${respuesta.code()}"
+                        mensajeRegistro =
+                            "Error: ${respuesta.code()}"
                 }
 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+
                 mensajeRegistro = "Error de conexión"
+
             } finally {
+
                 registrando = false
             }
         }
@@ -232,9 +355,17 @@ class AuthViewModel : ViewModel() {
 
     fun iniciarSesion() {
 
-        if (iniciandoSesion) return
+        if (
+            iniciandoSesion ||
+            cerrandoSesion ||
+            (sesionConfigurada && recuperandoSesion)
+        ) return
 
-        if (correoLogin.isBlank() || contrasenaLogin.isBlank()) {
+        if (
+            correoLogin.isBlank() ||
+            contrasenaLogin.isBlank()
+        ) {
+
             errorLogin = "Completa todos los campos"
             return
         }
@@ -246,18 +377,50 @@ class AuthViewModel : ViewModel() {
         val clave = contrasenaLogin
 
         trabajoLogin = viewModelScope.launch {
+
             try {
-                val respuesta = repository.login(email, clave)
+
+                val respuesta = repository.login(
+                    email,
+                    clave
+                )
+
                 val datos = respuesta.body()
 
                 if (respuesta.isSuccessful && datos != null) {
-                    token = datos.token
+
+                    try {
+
+                        // Guardar sesión en DataStore
+
+                        sessionManager?.guardarSesion(datos)
+
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+
+                        errorLogin =
+                            "No se pudo guardar la sesión en el dispositivo"
+
+                        return@launch
+                    }
+
+                    tipoToken = datos.tipoToken
+
                     guardarUsuario(datos.usuario)
+
+                    token = datos.token
+
                     contrasenaLogin = ""
+
                 } else {
+
                     errorLogin = when (respuesta.code()) {
+
                         401 -> "Correo o contraseña incorrectos"
+
                         403 -> "Usuario sin autorización"
+
                         else -> "Error: ${respuesta.code()}"
                     }
                 }
@@ -265,8 +428,12 @@ class AuthViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errorLogin = "No se pudo conectar con el servidor"
+
+                errorLogin =
+                    "No se pudo conectar con el servidor"
+
             } finally {
+
                 if (isActive) iniciandoSesion = false
             }
         }
@@ -293,14 +460,20 @@ class AuthViewModel : ViewModel() {
         nuevoApellido: String,
         onExito: () -> Unit
     ) {
+
         val usuario = usuarioAutenticado ?: return
 
-        if (nuevoNombre.isBlank() || nuevoApellido.isBlank()) {
+        if (
+            nuevoNombre.isBlank() ||
+            nuevoApellido.isBlank()
+        ) {
+
             errorEditarPerfil = "Completa todos los campos"
             return
         }
 
         ejecutarPerfil(onExito) { jwt ->
+
             repository.actualizarPerfil(
                 jwt,
                 usuario.copy(
@@ -318,10 +491,14 @@ class AuthViewModel : ViewModel() {
         nuevoCorreo: String,
         onExito: () -> Unit
     ) {
+
         val usuario = usuarioAutenticado ?: return
 
         if (nuevoCorreo.trim() != usuario.correo) {
-            errorEditarPerfil = "No puedes modificar el correo"
+
+            errorEditarPerfil =
+                "No puedes modificar el correo"
+
             return
         }
 
@@ -338,17 +515,25 @@ class AuthViewModel : ViewModel() {
         nuevoRol: RolUsuario,
         onExito: () -> Unit
     ) {
+
         val usuario = usuarioAutenticado ?: return
 
         if (
-            usuario.rol.nombre !in listOf("DOCENTE", "INSTRUCTOR") ||
+            usuario.rol.nombre !in listOf(
+                "DOCENTE",
+                "INSTRUCTOR"
+            ) ||
             nuevoRol == RolUsuario.ESTUDIANTE
         ) {
-            errorEditarPerfil = "Cambio de rol no permitido"
+
+            errorEditarPerfil =
+                "Cambio de rol no permitido"
+
             return
         }
 
         ejecutarPerfil(onExito) { jwt ->
+
             repository.cambiarRol(
                 jwt,
                 usuario.id,
@@ -363,6 +548,7 @@ class AuthViewModel : ViewModel() {
         onExito: () -> Unit,
         accion: suspend (String) -> retrofit2.Response<UsuarioDTO>
     ) {
+
         if (guardandoPerfil) return
 
         val jwt = token ?: return
@@ -371,19 +557,51 @@ class AuthViewModel : ViewModel() {
         errorEditarPerfil = null
 
         trabajoPerfil = viewModelScope.launch {
+
             try {
+
                 val respuesta = accion(jwt)
+
                 val usuario = respuesta.body()
 
                 if (token != jwt) return@launch
 
                 if (respuesta.isSuccessful && usuario != null) {
+
                     guardarUsuario(usuario)
+
+                    try {
+
+                        // Actualizar sesión almacenada
+
+                        sessionManager?.guardarSesion(
+                            LoginResponseDTO(
+                                jwt,
+                                tipoToken,
+                                usuario
+                            )
+                        )
+
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+
+                        errorEditarPerfil =
+                            "Perfil actualizado, pero no se pudo guardar la sesión local"
+
+                        return@launch
+                    }
+
                     onExito()
+
                 } else {
+
                     errorEditarPerfil = when (respuesta.code()) {
+
                         401 -> "Sesión expirada"
+
                         403 -> "Operación no permitida"
+
                         else -> "Error: ${respuesta.code()}"
                     }
                 }
@@ -391,8 +609,11 @@ class AuthViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+
                 errorEditarPerfil = "Error de conexión"
+
             } finally {
+
                 if (isActive) guardandoPerfil = false
             }
         }
@@ -402,13 +623,17 @@ class AuthViewModel : ViewModel() {
         errorEditarPerfil = null
     }
 
+    // Limpiar formulario de registro
+
     fun limpiarFormulario() {
+
         nombre = ""
         apellido = ""
         correo = ""
         contrasena = ""
         confirmarContrasena = ""
         codigoAutorizacion = ""
+
         rolSeleccionado = RolUsuario.ESTUDIANTE
 
         errorNombre = null
@@ -424,8 +649,53 @@ class AuthViewModel : ViewModel() {
 
     fun cerrarSesion() {
 
+        if (cerrandoSesion || guardandoPerfil) return
+
+        val manager = sessionManager
+
+        if (manager == null) {
+
+            limpiarSesionEnMemoria()
+            return
+        }
+
+        cerrandoSesion = true
+
+        viewModelScope.launch {
+
+            try {
+
+                trabajoLogin?.cancelAndJoin()
+                trabajoPerfil?.cancelAndJoin()
+
+                // Eliminar sesión de DataStore
+
+                manager.cerrarSesion()
+
+                limpiarSesionEnMemoria()
+
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+
+                errorSesion =
+                    "No se pudo eliminar la sesión. Intenta nuevamente."
+
+            } finally {
+
+                cerrandoSesion = false
+            }
+        }
+    }
+
+    // Limpiar datos de sesión en memoria
+
+    private fun limpiarSesionEnMemoria() {
+
         trabajoLogin?.cancel()
         trabajoPerfil?.cancel()
+
+        tipoToken = "Bearer"
 
         token = null
         usuarioAutenticado = null
@@ -433,6 +703,7 @@ class AuthViewModel : ViewModel() {
 
         correoLogin = ""
         contrasenaLogin = ""
+
         errorLogin = null
         errorEditarPerfil = null
 

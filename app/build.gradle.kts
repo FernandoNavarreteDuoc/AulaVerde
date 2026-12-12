@@ -63,11 +63,16 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // Splash Screen
+
     implementation("androidx.core:core-splashscreen:1.0.1")
 
     // Corrutinas
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // DataStore - Persistencia de sesión
+
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // Pruebas
 
