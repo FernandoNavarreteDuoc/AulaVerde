@@ -1,4 +1,3 @@
-
 package com.example.aulaverde.sync
 
 import android.content.Context
@@ -14,7 +13,6 @@ import java.util.concurrent.TimeUnit
 object SyncManager {
 
     private fun nombreTrabajo(cuentaId: Int): String {
-
         return "sincronizacion_cursos_$cuentaId"
     }
 
@@ -22,20 +20,15 @@ object SyncManager {
         context: Context,
         cuentaId: Int
     ) {
-
         val restricciones = Constraints.Builder()
-            .setRequiredNetworkType(
-                NetworkType.CONNECTED
-            )
+            .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
         val solicitud =
             OneTimeWorkRequestBuilder<SyncWorker>()
                 .setConstraints(restricciones)
                 .setInputData(
-                    workDataOf(
-                        "cuentaId" to cuentaId
-                    )
+                    workDataOf("cuentaId" to cuentaId)
                 )
                 .setBackoffCriteria(
                     BackoffPolicy.EXPONENTIAL,
@@ -57,11 +50,8 @@ object SyncManager {
         context: Context,
         cuentaId: Int
     ) {
-
         WorkManager
             .getInstance(context.applicationContext)
-            .cancelUniqueWork(
-                nombreTrabajo(cuentaId)
-            )
+            .cancelUniqueWork(nombreTrabajo(cuentaId))
     }
 }

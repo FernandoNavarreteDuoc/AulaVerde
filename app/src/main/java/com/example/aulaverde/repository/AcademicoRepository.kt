@@ -5,7 +5,8 @@ import androidx.room.withTransaction
 import com.example.aulaverde.api.RetrofitClient
 import com.example.aulaverde.data.*
 import com.example.aulaverde.local.database.AulaVerdeDatabase
-import com.example.aulaverde.local.entity.CursoEntity
+import com.example.aulaverde.local.entity.*
+import com.example.aulaverde.local.relation.*
 import com.example.aulaverde.sync.SyncManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
@@ -16,84 +17,63 @@ import java.time.LocalDate
 class ApiAcademicoRepository(context: Context) {
 
     private val appContext = context.applicationContext
-
     private val api = RetrofitClient.apiService
-
-    private val database =
-        AulaVerdeDatabase.obtenerInstancia(context)
-
+    private val database = AulaVerdeDatabase.obtenerInstancia(context)
     private val cursoDao = database.cursoDao()
+    private val rubricaDao = database.rubricaDao()
+
+    private fun programarSync(cuentaId: Int) =
+        SyncManager.programarSincronizacion(appContext, cuentaId)
 
     // ========================================
-    // CONVERSIÓN DE DATOS
+    // CONVERSIONES DE CURSOS
     // ========================================
 
     private fun convertirAEntity(
         curso: CursoDTO,
         cuentaId: Int,
         idLocal: Int = 0
-    ): CursoEntity {
+    ) = CursoEntity(
+        idLocal = idLocal,
+        idRemoto = curso.id,
+        nombre = curso.nombre,
+        descripcion = curso.descripcion,
+        fechaCreacion = curso.fechaCreacion,
+        activo = curso.activo,
+        usuarioId = curso.usuarioId,
+        cuentaId = cuentaId,
+        sincronizado = true,
+        operacionPendiente = null
+    )
 
-        return CursoEntity(
-            idLocal = idLocal,
-            idRemoto = curso.id,
-            nombre = curso.nombre,
-            descripcion = curso.descripcion,
-            fechaCreacion = curso.fechaCreacion,
-            activo = curso.activo,
-            usuarioId = curso.usuarioId,
-            cuentaId = cuentaId,
-            sincronizado = true,
-            operacionPendiente = null
-        )
-    }
+    private fun convertirADTO(curso: CursoEntity) = CursoDTO(
+        id = curso.idRemoto ?: -curso.idLocal,
+        nombre = curso.nombre,
+        descripcion = curso.descripcion,
+        fechaCreacion = curso.fechaCreacion,
+        activo = curso.activo,
+        usuarioId = curso.usuarioId
+    )
 
-    private fun convertirADTO(
-        curso: CursoEntity
-    ): CursoDTO {
-
-        return CursoDTO(
-            id = curso.idRemoto ?: -curso.idLocal,
-            nombre = curso.nombre,
-            descripcion = curso.descripcion,
-            fechaCreacion = curso.fechaCreacion,
-            activo = curso.activo,
-            usuarioId = curso.usuarioId
-        )
-    }
+    private suspend fun buscarCursoEntity(cuentaId: Int, id: Int) =
+        if (id < 0) cursoDao.buscarPorIdLocal(-id, cuentaId)
+        else cursoDao.buscarPorIdRemoto(id, cuentaId)
 
     // ========================================
-    // ALMACENAMIENTO LOCAL
+    // ALMACENAMIENTO LOCAL DE CURSOS
     // ========================================
 
-    private suspend fun guardarCursoLocal(
-        curso: CursoDTO,
-        cuentaId: Int
-    ) {
-
+    private suspend fun guardarCursoLocal(curso: CursoDTO, cuentaId: Int) {
         val idRemoto = curso.id ?: return
 
         database.withTransaction {
-
-            val existente = cursoDao.buscarPorIdRemoto(
-                idRemoto,
-                cuentaId
-            )
+            val existente = cursoDao.buscarPorIdRemoto(idRemoto, cuentaId)
 
             if (existente == null) {
-
-                cursoDao.insertarCurso(
-                    convertirAEntity(curso, cuentaId)
-                )
-
+                cursoDao.insertarCurso(convertirAEntity(curso, cuentaId))
             } else if (existente.sincronizado) {
-
                 cursoDao.actualizarCurso(
-                    convertirAEntity(
-                        curso,
-                        cuentaId,
-                        existente.idLocal
-                    )
+                    convertirAEntity(curso, cuentaId, existente.idLocal)
                 )
             }
         }
@@ -103,78 +83,49 @@ class ApiAcademicoRepository(context: Context) {
         cursos: List<CursoDTO>,
         cuentaId: Int
     ) {
-
         database.withTransaction {
+            val idsRemotos = cursos.mapNotNull { it.id }.toSet()
 
-            val idsRemotos = cursos.mapNotNull {
-                it.id
-            }.toSet()
+            cursoDao.listarCursos(cuentaId)
+                .filter { it.sincronizado && it.idRemoto !in idsRemotos }
+                .forEach { cursoDao.eliminarCurso(it.idLocal, cuentaId) }
 
-            val cursosLocales =
-                cursoDao.listarCursos(cuentaId)
-
-            cursosLocales.forEach { cursoLocal ->
-
-                if (
-                    cursoLocal.sincronizado &&
-                    cursoLocal.idRemoto !in idsRemotos
-                ) {
-
-                    cursoDao.eliminarCurso(
-                        cursoLocal.idLocal,
-                        cuentaId
-                    )
-                }
-            }
-
-            cursos.forEach { curso ->
-
-                guardarCursoLocal(
-                    curso,
-                    cuentaId
-                )
-            }
+            cursos.forEach { guardarCursoLocal(it, cuentaId) }
         }
     }
 
-    suspend fun obtenerCursosLocales(
-        cuentaId: Int
-    ): List<CursoDTO> {
-
-        return cursoDao.listarCursosActivos(cuentaId)
-            .map { convertirADTO(it) }
-    }
+    suspend fun obtenerCursosLocales(cuentaId: Int) =
+        cursoDao.listarCursosActivos(cuentaId).map { convertirADTO(it) }
 
     fun observarCursosLocales(cuentaId: Int) =
-        cursoDao.observarCursosActivos(cuentaId)
-            .map { cursos ->
-                cursos.map { convertirADTO(it) }
-            }
+        cursoDao.observarCursosActivos(cuentaId).map { cursos ->
+            cursos.map { convertirADTO(it) }
+        }
 
     fun observarCursosPendientes(cuentaId: Int) =
         cursoDao.contarPendientes(cuentaId)
 
-    suspend fun obtenerCursosPendientes(
-        cuentaId: Int
-    ): List<CursoEntity> {
+    suspend fun obtenerCursosPendientes(cuentaId: Int) =
+        cursoDao.obtenerPendientes(cuentaId)
 
-        return cursoDao.obtenerPendientes(cuentaId)
-    }
+    fun observarCursosEnRevision(cuentaId: Int) =
+        cursoDao.observarCursos(cuentaId).map { cursos ->
+            cursos.count { it.operacionPendiente == "REVISAR_CREACION" }
+        }
+
+    suspend fun cursoTieneCambiosPendientes(cuentaId: Int, id: Int) =
+        buscarCursoEntity(cuentaId, id)?.sincronizado == false
 
     // ========================================
-    // CREACIÓN OFFLINE
+    // OPERACIONES OFFLINE DE CURSOS
     // ========================================
 
-    suspend fun crearCursoLocal(
-        cuentaId: Int,
-        curso: CursoDTO
-    ): CursoDTO {
-
+    suspend fun crearCursoLocal(cuentaId: Int, curso: CursoDTO): CursoDTO {
         require(curso.nombre.isNotBlank()) {
             "El nombre del curso es obligatorio"
         }
 
-        val nuevoCurso = CursoEntity(
+        val nuevo = CursoEntity(
             idRemoto = null,
             nombre = curso.nombre.trim(),
             descripcion = curso.descripcion?.trim(),
@@ -186,23 +137,11 @@ class ApiAcademicoRepository(context: Context) {
             operacionPendiente = "CREAR"
         )
 
-        val idLocal = cursoDao.insertarCurso(
-            nuevoCurso
-        ).toInt()
+        val idLocal = cursoDao.insertarCurso(nuevo).toInt()
+        programarSync(cuentaId)
 
-        SyncManager.programarSincronizacion(
-            appContext,
-            cuentaId
-        )
-
-        return convertirADTO(
-            nuevoCurso.copy(idLocal = idLocal)
-        )
+        return convertirADTO(nuevo.copy(idLocal = idLocal))
     }
-
-    // ========================================
-    // ACTUALIZACIÓN OFFLINE
-    // ========================================
 
     suspend fun actualizarCursoLocal(
         cuentaId: Int,
@@ -210,33 +149,15 @@ class ApiAcademicoRepository(context: Context) {
         nombre: String,
         descripcion: String?
     ): CursoDTO {
-
         require(nombre.isNotBlank()) {
             "El nombre del curso es obligatorio"
         }
 
         val resultado = database.withTransaction {
+            val curso = buscarCursoEntity(cuentaId, id)
+                ?: error("No se encontró el curso local")
 
-            val curso = if (id < 0) {
-
-                cursoDao.buscarPorIdLocal(
-                    -id,
-                    cuentaId
-                )
-
-            } else {
-
-                cursoDao.buscarPorIdRemoto(
-                    id,
-                    cuentaId
-                )
-            } ?: throw IllegalStateException(
-                "No se encontró el curso local"
-            )
-
-            check(
-                curso.operacionPendiente != "REVISAR_CREACION"
-            ) {
+            check(curso.operacionPendiente != "REVISAR_CREACION") {
                 "La creación está pendiente de confirmación. No se puede editar todavía."
             }
 
@@ -251,112 +172,33 @@ class ApiAcademicoRepository(context: Context) {
                 descripcion = descripcion?.trim()
             )
 
-            val actualizado = cursoDao.buscarPorIdLocal(
-                curso.idLocal,
-                cuentaId
-            ) ?: throw IllegalStateException(
-                "No se pudo actualizar el curso"
-            )
+            val actualizado = cursoDao.buscarPorIdLocal(curso.idLocal, cuentaId)
+                ?: error("No se pudo actualizar el curso")
 
             convertirADTO(actualizado)
         }
 
-        SyncManager.programarSincronizacion(
-            appContext,
-            cuentaId
-        )
-
+        programarSync(cuentaId)
         return resultado
     }
 
-    // ========================================
-    // ELIMINACIÓN OFFLINE
-    // ========================================
-
-    suspend fun eliminarCursoLocal(
-        cuentaId: Int,
-        id: Int
-    ) {
-
+    suspend fun eliminarCursoLocal(cuentaId: Int, id: Int) {
         database.withTransaction {
+            val curso = buscarCursoEntity(cuentaId, id)
+                ?: error("No se encontró el curso local")
 
-            val curso = if (id < 0) {
-
-                cursoDao.buscarPorIdLocal(
-                    -id,
-                    cuentaId
-                )
-
-            } else {
-
-                cursoDao.buscarPorIdRemoto(
-                    id,
-                    cuentaId
-                )
-            } ?: throw IllegalStateException(
-                "No se encontró el curso local"
-            )
-
-            check(
-                curso.operacionPendiente != "REVISAR_CREACION"
-            ) {
+            check(curso.operacionPendiente != "REVISAR_CREACION") {
                 "La creación está pendiente de confirmación. No se puede eliminar todavía."
             }
 
             if (curso.idRemoto == null) {
-
-                cursoDao.eliminarCursoNoSincronizado(
-                    curso.idLocal,
-                    cuentaId
-                )
-
+                cursoDao.eliminarCursoNoSincronizado(curso.idLocal, cuentaId)
             } else {
-
-                cursoDao.desactivarCursoPendiente(
-                    curso.idLocal,
-                    cuentaId
-                )
+                cursoDao.desactivarCursoPendiente(curso.idLocal, cuentaId)
             }
         }
 
-        SyncManager.programarSincronizacion(
-            appContext,
-            cuentaId
-        )
-    }
-
-    // ========================================
-    // ESTADOS DE SINCRONIZACIÓN
-    // ========================================
-
-    fun observarCursosEnRevision(cuentaId: Int) =
-        cursoDao.observarCursos(cuentaId).map { cursos ->
-            cursos.count {
-                it.operacionPendiente == "REVISAR_CREACION"
-            }
-        }
-
-    suspend fun cursoTieneCambiosPendientes(
-        cuentaId: Int,
-        id: Int
-    ): Boolean {
-
-        val curso = if (id < 0) {
-
-            cursoDao.buscarPorIdLocal(
-                -id,
-                cuentaId
-            )
-
-        } else {
-
-            cursoDao.buscarPorIdRemoto(
-                id,
-                cuentaId
-            )
-        }
-
-        return curso?.sincronizado == false
+        programarSync(cuentaId)
     }
 
     // ========================================
@@ -369,50 +211,23 @@ class ApiAcademicoRepository(context: Context) {
     ): Response<List<CursoDTO>> {
 
         val respuesta = try {
-
             solicitud()
-
         } catch (e: CancellationException) {
-
             throw e
-
         } catch (e: IOException) {
-
-            val cursosLocales =
-                obtenerCursosLocales(cuentaId)
-
-            if (cursosLocales.isEmpty()) {
-                throw e
-            }
-
-            return Response.success(cursosLocales)
+            val locales = obtenerCursosLocales(cuentaId)
+            if (locales.isEmpty()) throw e
+            return Response.success(locales)
         }
 
         if (respuesta.isSuccessful) {
-
-            respuesta.body()?.let { cursos ->
-
-                guardarCursosLocales(
-                    cursos,
-                    cuentaId
-                )
-
-                return Response.success(
-                    obtenerCursosLocales(cuentaId)
-                )
+            respuesta.body()?.let {
+                guardarCursosLocales(it, cuentaId)
+                return Response.success(obtenerCursosLocales(cuentaId))
             }
-
         } else if (respuesta.code() in 500..599) {
-
-            val cursosLocales =
-                obtenerCursosLocales(cuentaId)
-
-            if (cursosLocales.isNotEmpty()) {
-
-                return Response.success(
-                    cursosLocales
-                )
-            }
+            val locales = obtenerCursosLocales(cuentaId)
+            if (locales.isNotEmpty()) return Response.success(locales)
         }
 
         return respuesta
@@ -429,60 +244,30 @@ class ApiAcademicoRepository(context: Context) {
     // CURSOS REMOTOS
     // ========================================
 
-    suspend fun listarCursosPorUsuario(
-        token: String,
-        usuarioId: Int
-    ): Response<List<CursoDTO>> {
-
-        return consultarCursos(usuarioId) {
-
-            api.listarCursosPorUsuario(
-                "Bearer $token",
-                usuarioId
-            )
+    suspend fun listarCursosPorUsuario(token: String, usuarioId: Int) =
+        consultarCursos(usuarioId) {
+            api.listarCursosPorUsuario("Bearer $token", usuarioId)
         }
-    }
 
-    suspend fun listarCursosPorEstudiante(
-        token: String,
-        estudianteId: Int
-    ): Response<List<CursoDTO>> {
-
-        return consultarCursos(estudianteId) {
-
-            api.listarCursosPorEstudiante(
-                "Bearer $token",
-                estudianteId
-            )
+    suspend fun listarCursosPorEstudiante(token: String, estudianteId: Int) =
+        consultarCursos(estudianteId) {
+            api.listarCursosPorEstudiante("Bearer $token", estudianteId)
         }
-    }
 
-    suspend fun buscarCurso(
-        token: String,
-        id: Int
-    ) = api.buscarCurso("Bearer $token", id)
+    suspend fun buscarCurso(token: String, id: Int) =
+        api.buscarCurso("Bearer $token", id)
 
     suspend fun crearCurso(
         token: String,
         usuarioId: Int,
         curso: CursoDTO
     ): Response<CursoDTO> {
-
         val respuesta = api.crearCurso(
-            "Bearer $token",
-            usuarioId,
-            curso.copy(id = null)
+            "Bearer $token", usuarioId, curso.copy(id = null)
         )
 
         if (respuesta.isSuccessful) {
-
-            respuesta.body()?.let {
-
-                guardarCursoLocal(
-                    it,
-                    usuarioId
-                )
-            }
+            respuesta.body()?.let { guardarCursoLocal(it, usuarioId) }
         }
 
         return respuesta
@@ -494,58 +279,34 @@ class ApiAcademicoRepository(context: Context) {
         curso: CursoDTO,
         cuentaId: Int? = null
     ): Response<CursoDTO> {
-
         require(id > 0)
 
-        val respuesta = api.actualizarCurso(
-            "Bearer $token",
-            id,
-            curso
-        )
+        val respuesta = api.actualizarCurso("Bearer $token", id, curso)
 
         if (respuesta.isSuccessful && cuentaId != null) {
-
-            respuesta.body()?.let {
-
-                guardarCursoLocal(
-                    it,
-                    cuentaId
-                )
-            }
+            respuesta.body()?.let { guardarCursoLocal(it, cuentaId) }
         }
 
         return respuesta
     }
 
-    suspend fun activarCurso(
-        token: String,
-        id: Int
-    ) = api.activarCurso("Bearer $token", id)
+    suspend fun activarCurso(token: String, id: Int) =
+        api.activarCurso("Bearer $token", id)
 
     suspend fun desactivarCurso(
         token: String,
         id: Int,
         cuentaId: Int? = null
     ): Response<*> {
-
         require(id > 0)
 
-        val respuesta = api.desactivarCurso(
-            "Bearer $token",
-            id
-        )
+        val respuesta = api.desactivarCurso("Bearer $token", id)
 
         if (respuesta.isSuccessful && cuentaId != null) {
-
             database.withTransaction {
-
-                val curso = cursoDao.buscarPorIdRemoto(
-                    id,
-                    cuentaId
-                )
+                val curso = cursoDao.buscarPorIdRemoto(id, cuentaId)
 
                 if (curso != null && curso.sincronizado) {
-
                     cursoDao.actualizarCurso(
                         curso.copy(
                             activo = false,
@@ -564,165 +325,336 @@ class ApiAcademicoRepository(context: Context) {
     // MATRÍCULAS
     // ========================================
 
-    suspend fun listarMatriculasPorCurso(
-        token: String,
-        cursoId: Int
-    ) = api.listarMatriculasPorCurso(
-        "Bearer $token",
-        cursoId
-    )
+    suspend fun listarMatriculasPorCurso(token: String, cursoId: Int) =
+        api.listarMatriculasPorCurso("Bearer $token", cursoId)
 
-    suspend fun listarMatriculasPorEstudiante(
-        token: String,
-        estudianteId: Int
-    ) = api.listarMatriculasPorEstudiante(
-        "Bearer $token",
-        estudianteId
-    )
+    suspend fun listarMatriculasPorEstudiante(token: String, estudianteId: Int) =
+        api.listarMatriculasPorEstudiante("Bearer $token", estudianteId)
 
-    suspend fun buscarMatricula(
-        token: String,
-        id: Int
-    ) = api.buscarMatricula("Bearer $token", id)
+    suspend fun crearMatricula(token: String, matricula: MatriculaDTO) =
+        api.crearMatricula("Bearer $token", matricula)
 
-    suspend fun crearMatricula(
-        token: String,
-        matricula: MatriculaDTO
-    ) = api.crearMatricula(
-        "Bearer $token",
-        matricula
-    )
+    suspend fun activarMatricula(token: String, id: Int) =
+        api.activarMatricula("Bearer $token", id)
 
-    suspend fun activarMatricula(
-        token: String,
-        id: Int
-    ) = api.activarMatricula("Bearer $token", id)
-
-    suspend fun desactivarMatricula(
-        token: String,
-        id: Int
-    ) = api.desactivarMatricula("Bearer $token", id)
+    suspend fun desactivarMatricula(token: String, id: Int) =
+        api.desactivarMatricula("Bearer $token", id)
 
     // ========================================
-    // RÚBRICAS
+    // CONVERSIONES DE RÚBRICAS
+    // ========================================
+
+    private fun convertirRubricaADTO(completa: RubricaCompleta): RubricaDTO {
+        val rubrica = completa.rubrica
+
+        return RubricaDTO(
+            id = rubrica.idRemoto ?: -rubrica.idLocal,
+            nombre = rubrica.nombre,
+            descripcion = rubrica.descripcion,
+            puntajeTotal = rubrica.puntajeTotal,
+            fechaCreacion = rubrica.fechaCreacion,
+            activo = rubrica.activo,
+            usuarioId = rubrica.usuarioId,
+            criterios = completa.criterios
+                .sortedBy { it.criterio.orden }
+                .map { item ->
+                    val criterio = item.criterio
+
+                    CriterioDTO(
+                        id = criterio.idRemoto ?: -criterio.idLocal,
+                        nombre = criterio.nombre,
+                        descripcion = criterio.descripcion,
+                        puntajeMaximo = criterio.puntajeMaximo,
+                        orden = criterio.orden,
+                        niveles = item.niveles.sortedBy { it.orden }.map { nivel ->
+                            NivelDesempenoDTO(
+                                id = nivel.idRemoto ?: -nivel.idLocal,
+                                nombre = nivel.nombre,
+                                descripcion = nivel.descripcion,
+                                puntaje = nivel.puntaje,
+                                orden = nivel.orden
+                            )
+                        }
+                    )
+                }
+        )
+    }
+
+    private fun convertirRubricaAEntity(
+        rubrica: RubricaDTO,
+        cuentaId: Int,
+        idLocal: Int = 0,
+        sincronizado: Boolean = true
+    ) = RubricaCompleta(
+        rubrica = RubricaEntity(
+            idLocal = idLocal,
+            idRemoto = rubrica.id.takeIf { sincronizado },
+            nombre = rubrica.nombre,
+            descripcion = rubrica.descripcion,
+            puntajeTotal = rubrica.puntajeTotal,
+            fechaCreacion = rubrica.fechaCreacion,
+            activo = rubrica.activo,
+            usuarioId = rubrica.usuarioId,
+            cuentaId = cuentaId,
+            sincronizado = sincronizado,
+            operacionPendiente = if (sincronizado) null else "CREAR"
+        ),
+        criterios = rubrica.criterios.map { criterio ->
+            CriterioConNiveles(
+                criterio = CriterioEntity(
+                    idRemoto = criterio.id.takeIf { sincronizado },
+                    nombre = criterio.nombre,
+                    descripcion = criterio.descripcion,
+                    puntajeMaximo = criterio.puntajeMaximo,
+                    orden = criterio.orden,
+                    rubricaIdLocal = idLocal
+                ),
+                niveles = criterio.niveles.map { nivel ->
+                    NivelDesempenoEntity(
+                        idRemoto = nivel.id.takeIf { sincronizado },
+                        nombre = nivel.nombre,
+                        descripcion = nivel.descripcion,
+                        puntaje = nivel.puntaje,
+                        orden = nivel.orden,
+                        criterioIdLocal = 0
+                    )
+                }
+            )
+        }
+    )
+
+    private suspend fun buscarRubricaEntity(cuentaId: Int, id: Int) =
+        if (id < 0) rubricaDao.buscarPorIdLocal(-id, cuentaId)
+        else rubricaDao.buscarPorIdRemoto(id, cuentaId)
+
+    // ========================================
+    // ALMACENAMIENTO LOCAL DE RÚBRICAS
+    // ========================================
+
+    private suspend fun guardarRubricaLocal(rubrica: RubricaDTO, cuentaId: Int) {
+        val idRemoto = rubrica.id ?: return
+
+        database.withTransaction {
+            val existente = rubricaDao.buscarPorIdRemoto(idRemoto, cuentaId)
+
+            if (existente == null) {
+                rubricaDao.insertarRubricaCompleta(
+                    convertirRubricaAEntity(rubrica, cuentaId)
+                )
+            } else if (existente.rubrica.sincronizado) {
+                val idLocal = existente.rubrica.idLocal
+                val completa = convertirRubricaAEntity(rubrica, cuentaId, idLocal)
+
+                rubricaDao.actualizarRubrica(completa.rubrica)
+                rubricaDao.eliminarCriteriosDeRubrica(idLocal, cuentaId)
+
+                completa.criterios.forEach { item ->
+                    val criterioId = rubricaDao.insertarCriterio(
+                        item.criterio.copy(rubricaIdLocal = idLocal)
+                    ).toInt()
+
+                    rubricaDao.insertarNiveles(
+                        item.niveles.map { it.copy(criterioIdLocal = criterioId) }
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun guardarRubricasLocales(
+        rubricas: List<RubricaDTO>,
+        cuentaId: Int
+    ) {
+        database.withTransaction {
+            rubricas.forEach { guardarRubricaLocal(it, cuentaId) }
+        }
+    }
+
+    // ========================================
+    // CONSULTAS OFFLINE DE RÚBRICAS
+    // ========================================
+
+    suspend fun obtenerRubricasLocales(cuentaId: Int) =
+        rubricaDao.listarRubricas(cuentaId)
+            .filter { it.rubrica.activo != false }
+            .map { convertirRubricaADTO(it) }
+
+    fun observarRubricasLocales(cuentaId: Int) =
+        rubricaDao.observarRubricasActivas(cuentaId).map { rubricas ->
+            rubricas.map { convertirRubricaADTO(it) }
+        }
+
+    fun observarRubricasPendientes(cuentaId: Int) =
+        rubricaDao.contarPendientes(cuentaId)
+
+    suspend fun obtenerRubricasPendientes(cuentaId: Int) =
+        rubricaDao.obtenerPendientes(cuentaId)
+
+    fun observarRubricasEnRevision(cuentaId: Int) =
+        rubricaDao.observarRubricas(cuentaId).map { rubricas ->
+            rubricas.count {
+                it.rubrica.operacionPendiente == "REVISAR_CREACION"
+            }
+        }
+
+    suspend fun buscarRubricaLocal(cuentaId: Int, id: Int) =
+        buscarRubricaEntity(cuentaId, id)?.let { convertirRubricaADTO(it) }
+
+    suspend fun rubricaTieneCambiosPendientes(cuentaId: Int, id: Int) =
+        buscarRubricaEntity(cuentaId, id)?.rubrica?.sincronizado == false
+
+    // ========================================
+    // OPERACIONES OFFLINE DE RÚBRICAS
+    // ========================================
+
+    suspend fun crearRubricaLocal(
+        cuentaId: Int,
+        rubrica: RubricaDTO
+    ): RubricaDTO {
+
+        require(rubrica.nombre.isNotBlank()) {
+            "El nombre de la rúbrica es obligatorio"
+        }
+
+        require(rubrica.criterios.isNotEmpty()) {
+            "Agrega al menos un criterio"
+        }
+
+        require(rubrica.criterios.all {
+            it.nombre.isNotBlank() &&
+                    it.niveles.isNotEmpty() &&
+                    it.puntajeMaximo > 0
+        }) {
+            "Revisa los criterios de la rúbrica"
+        }
+
+        require(rubrica.criterios.distinctBy { it.orden }.size == rubrica.criterios.size) {
+            "Los criterios deben tener órdenes diferentes"
+        }
+
+        require(rubrica.criterios.all {
+            it.niveles.distinctBy { nivel -> nivel.orden }.size == it.niveles.size
+        }) {
+            "Los niveles deben tener órdenes diferentes dentro de cada criterio"
+        }
+
+        val nueva = rubrica.copy(
+            id = null,
+            nombre = rubrica.nombre.trim(),
+            descripcion = rubrica.descripcion?.trim(),
+            puntajeTotal = rubrica.criterios.sumOf { it.puntajeMaximo },
+            fechaCreacion = LocalDate.now().toString(),
+            activo = true,
+            usuarioId = cuentaId
+        )
+
+        val resultado = database.withTransaction {
+            val completa = convertirRubricaAEntity(
+                nueva, cuentaId, sincronizado = false
+            )
+
+            val idLocal = rubricaDao.insertarRubricaCompleta(completa).toInt()
+
+            val guardada = rubricaDao.buscarPorIdLocal(idLocal, cuentaId)
+                ?: error("No se pudo recuperar la rúbrica local")
+
+            convertirRubricaADTO(guardada)
+        }
+
+        programarSync(cuentaId)
+        return resultado
+    }
+
+    suspend fun desactivarRubricaLocal(cuentaId: Int, id: Int) {
+        database.withTransaction {
+            val rubrica = buscarRubricaEntity(cuentaId, id)?.rubrica
+                ?: error("No se encontró la rúbrica local")
+
+            check(rubrica.operacionPendiente != "REVISAR_CREACION") {
+                "La creación está pendiente de confirmación"
+            }
+
+            if (rubrica.idRemoto == null) {
+                check(rubrica.operacionPendiente == "CREAR") {
+                    "La rúbrica tiene una operación pendiente"
+                }
+
+                rubricaDao.eliminarRubricaNoSincronizada(rubrica.idLocal, cuentaId)
+            } else {
+                rubricaDao.desactivarRubricaPendiente(rubrica.idLocal, cuentaId)
+            }
+        }
+
+        programarSync(cuentaId)
+    }
+
+    // ========================================
+    // RÚBRICAS REMOTAS
     // ========================================
 
     suspend fun listarRubricasPorUsuario(
         token: String,
         usuarioId: Int
-    ) = api.listarRubricasPorUsuario(
-        "Bearer $token",
-        usuarioId
-    )
+    ): Response<List<RubricaDTO>> {
+        val respuesta = api.listarRubricasPorUsuario("Bearer $token", usuarioId)
 
-    suspend fun buscarRubrica(
-        token: String,
-        id: Int
-    ) = api.buscarRubrica("Bearer $token", id)
+        if (respuesta.isSuccessful) {
+            respuesta.body()?.let { guardarRubricasLocales(it, usuarioId) }
+        }
 
-    suspend fun buscarRubricaPorEvaluacion(
-        token: String,
-        evaluacionId: Int
-    ) = api.buscarRubricaPorEvaluacion(
-        "Bearer $token",
-        evaluacionId
-    )
+        return respuesta
+    }
 
-    suspend fun crearRubrica(
-        token: String,
-        usuarioId: Int,
-        rubrica: RubricaDTO
-    ) = api.crearRubrica(
-        "Bearer $token",
-        usuarioId,
-        rubrica
-    )
+    suspend fun buscarRubrica(token: String, id: Int) =
+        api.buscarRubrica("Bearer $token", id)
 
-    suspend fun activarRubrica(
-        token: String,
-        id: Int
-    ) = api.activarRubrica("Bearer $token", id)
+    suspend fun buscarRubricaPorEvaluacion(token: String, evaluacionId: Int) =
+        api.buscarRubricaPorEvaluacion("Bearer $token", evaluacionId)
 
-    suspend fun desactivarRubrica(
-        token: String,
-        id: Int
-    ) = api.desactivarRubrica("Bearer $token", id)
+    suspend fun crearRubrica(token: String, usuarioId: Int, rubrica: RubricaDTO) =
+        api.crearRubrica("Bearer $token", usuarioId, rubrica)
+
+    suspend fun activarRubrica(token: String, id: Int) =
+        api.activarRubrica("Bearer $token", id)
+
+    suspend fun desactivarRubrica(token: String, id: Int) =
+        api.desactivarRubrica("Bearer $token", id)
 
     // ========================================
     // EVALUACIONES
     // ========================================
 
-    suspend fun listarEvaluacionesPorCurso(
-        token: String,
-        cursoId: Int
-    ) = api.listarEvaluacionesPorCurso(
-        "Bearer $token",
-        cursoId
-    )
+    suspend fun listarEvaluacionesPorCurso(token: String, cursoId: Int) =
+        api.listarEvaluacionesPorCurso("Bearer $token", cursoId)
 
-    suspend fun buscarEvaluacion(
-        token: String,
-        id: Int
-    ) = api.buscarEvaluacion("Bearer $token", id)
+    suspend fun buscarEvaluacion(token: String, id: Int) =
+        api.buscarEvaluacion("Bearer $token", id)
 
-    suspend fun crearEvaluacion(
-        token: String,
-        evaluacion: EvaluacionDTO
-    ) = api.crearEvaluacion(
-        "Bearer $token",
-        evaluacion
-    )
+    suspend fun crearEvaluacion(token: String, evaluacion: EvaluacionDTO) =
+        api.crearEvaluacion("Bearer $token", evaluacion)
 
-    suspend fun actualizarEvaluacion(
-        token: String,
-        id: Int,
-        evaluacion: EvaluacionDTO
-    ) = api.actualizarEvaluacion(
-        "Bearer $token",
-        id,
-        evaluacion
-    )
+    suspend fun actualizarEvaluacion(token: String, id: Int, evaluacion: EvaluacionDTO) =
+        api.actualizarEvaluacion("Bearer $token", id, evaluacion)
 
-    suspend fun activarEvaluacion(
-        token: String,
-        id: Int
-    ) = api.activarEvaluacion("Bearer $token", id)
+    suspend fun activarEvaluacion(token: String, id: Int) =
+        api.activarEvaluacion("Bearer $token", id)
 
-    suspend fun desactivarEvaluacion(
-        token: String,
-        id: Int
-    ) = api.desactivarEvaluacion("Bearer $token", id)
+    suspend fun desactivarEvaluacion(token: String, id: Int) =
+        api.desactivarEvaluacion("Bearer $token", id)
 
     // ========================================
     // CALIFICACIONES
     // ========================================
 
-    suspend fun buscarCalificacion(
-        token: String,
-        id: Int
-    ) = api.buscarCalificacion("Bearer $token", id)
+    suspend fun buscarCalificacion(token: String, id: Int) =
+        api.buscarCalificacion("Bearer $token", id)
 
-    suspend fun listarCalificacionesPorEvaluacion(
-        token: String,
-        evaluacionId: Int
-    ) = api.listarCalificacionesPorEvaluacion(
-        "Bearer $token",
-        evaluacionId
-    )
+    suspend fun listarCalificacionesPorEvaluacion(token: String, evaluacionId: Int) =
+        api.listarCalificacionesPorEvaluacion("Bearer $token", evaluacionId)
 
-    suspend fun listarCalificacionesPorMatricula(
-        token: String,
-        matriculaId: Int
-    ) = api.listarCalificacionesPorMatricula(
-        "Bearer $token",
-        matriculaId
-    )
+    suspend fun listarCalificacionesPorMatricula(token: String, matriculaId: Int) =
+        api.listarCalificacionesPorMatricula("Bearer $token", matriculaId)
 
-    suspend fun crearCalificacion(
-        token: String,
-        calificacion: CalificacionDTO
-    ) = api.crearCalificacion(
-        "Bearer $token",
-        calificacion
-    )
+    suspend fun crearCalificacion(token: String, calificacion: CalificacionDTO) =
+        api.crearCalificacion("Bearer $token", calificacion)
 }

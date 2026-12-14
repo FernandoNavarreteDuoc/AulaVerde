@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,15 +27,9 @@ fun RubricasScreen(
     viewModel: AcademicoViewModel
 ) {
     var pestana by remember { mutableIntStateOf(0) }
+    val pestanas = listOf("📚 Cursos", "📝 Rúbricas", "📋 Evaluaciones", "📊 Notas")
 
-    val pestanas = listOf(
-        "📚 Cursos", "📝 Rúbricas",
-        "📋 Evaluaciones", "📊 Notas"
-    )
-
-    Column(
-        Modifier.fillMaxSize().background(FondoPrincipal)
-    ) {
+    Column(Modifier.fillMaxSize().background(FondoPrincipal)) {
         Column(Modifier.padding(16.dp)) {
             Encabezado(
                 "🎓 Gestión académica",
@@ -82,14 +78,15 @@ fun RubricasScreen(
                 viewModel.mensaje?.let { Aviso("✓ $it", VerdeMenta) }
 
                 Boton("↻ Actualizar datos", !viewModel.cargando) {
-                    viewModel.cargarDatos()
+                    if (pestana == 1) viewModel.recargarRubricas()
+                    else viewModel.cargarDatos()
                 }
             }
         }
     }
 }
 
-// CURSOS Y MATRÍCULAS
+// ==================== CURSOS Y MATRÍCULAS ====================
 
 @Composable
 private fun Cursos(vm: AcademicoViewModel) {
@@ -114,21 +111,35 @@ private fun Cursos(vm: AcademicoViewModel) {
     SelectorCurso(vm)
 
     val curso = vm.cursoSeleccionado ?: return
+    val esLocal = vm.esCursoLocal(curso)
 
     Tarjeta(VerdeMenta) {
         Titulo(curso.nombre)
         Text(curso.descripcion.orEmpty())
-        Text("👥 ${vm.matriculas.size} estudiantes matriculados")
+
+        if (esLocal) {
+            EstadoPendiente()
+        } else {
+            Text("👥 ${vm.matriculas.size} estudiantes matriculados")
+        }
 
         Desactivar(curso.nombre, !vm.cargando) {
             vm.eliminarCurso(curso)
         }
     }
 
+    if (esLocal) {
+        Aviso(
+            "Sincroniza este curso antes de matricular estudiantes.",
+            DoradoClaro
+        )
+        return
+    }
+
     Titulo("Estudiantes matriculados")
 
     if (vm.matriculas.isEmpty() && !vm.cargando) {
-        Aviso("Todavía no hay estudiantes matriculados.")
+        Aviso("No hay estudiantes matriculados cargados.")
     }
 
     vm.matriculas.forEach { matricula ->
@@ -138,6 +149,7 @@ private fun Cursos(vm: AcademicoViewModel) {
                     "👤 ${vm.obtenerNombreEstudiante(matricula.estudianteId)}",
                     fontWeight = FontWeight.Bold
                 )
+
                 Desactivar("matrícula", !vm.cargando) {
                     vm.eliminarMatricula(matricula)
                 }
@@ -154,7 +166,7 @@ private fun Cursos(vm: AcademicoViewModel) {
     }
 
     if (disponibles.isEmpty() && !vm.cargando) {
-        Aviso("No hay estudiantes disponibles.", DoradoClaro)
+        Aviso("No hay estudiantes disponibles cargados.", DoradoClaro)
     }
 
     disponibles.forEach { estudiante ->
@@ -172,7 +184,7 @@ private fun Cursos(vm: AcademicoViewModel) {
     }
 }
 
-// RÚBRICAS
+// ==================== RÚBRICAS ====================
 
 @Composable
 private fun Rubricas(vm: AcademicoViewModel) {
@@ -188,120 +200,222 @@ private fun Rubricas(vm: AcademicoViewModel) {
     val criterios = remember { mutableStateListOf<CriterioDTO>() }
     val niveles = remember { mutableStateListOf<NivelDesempenoDTO>() }
 
-    Encabezado(
-        "📝 Crear rúbrica",
-        "Define criterios y niveles de desempeño.",
-        MoradoClaro
-    )
-
-    Tarjeta {
-        Campo(nombre, "Nombre") { nombre = it }
-        Campo(descripcion, "Descripción") { descripcion = it }
-    }
-
-    Titulo("Agregar criterio")
-
-    Tarjeta {
-        Campo(criterio, "Nombre del criterio") { criterio = it }
-        Campo(descripcionCriterio, "Descripción del criterio") {
-            descripcionCriterio = it
-        }
-        Campo(maximo, "Puntaje máximo") { maximo = it }
-    }
-
-    Titulo("⭐ Niveles de desempeño")
-
-    Campo(nivel, "Nombre del nivel") { nivel = it }
-    Campo(descripcionNivel, "Descripción del nivel") {
-        descripcionNivel = it
-    }
-    Campo(puntos, "Puntaje") { puntos = it }
-
     val puntajeMaximo = maximo.toIntOrNull() ?: 0
     val puntajeNivel = puntos.toIntOrNull()
 
-    Boton(
-        "Agregar nivel",
-        !vm.cargando && nivel.isNotBlank() &&
-                descripcionNivel.isNotBlank() &&
-                puntajeMaximo > 0 &&
-                puntajeNivel != null &&
-                puntajeNivel in 0..puntajeMaximo
-    ) {
-        niveles.add(
-            NivelDesempenoDTO(
-                nombre = nivel.trim(),
-                descripcion = descripcionNivel.trim(),
-                puntaje = puntajeNivel ?: 0,
-                orden = niveles.size + 1
-            )
-        )
-        nivel = ""
-        descripcionNivel = ""
-        puntos = ""
+    Titulo("📝 Crear rúbrica")
+
+    // 01. Datos generales
+
+    Tarjeta(VerdeMenta) {
+        Titulo("01 · Datos generales")
+        Text("Identifica tu rúbrica", fontSize = 13.sp)
+
+        Campo(
+            nombre, "Nombre de la rúbrica",
+            "Nombre que identifica la rúbrica al crear una evaluación.",
+            "Ej. Presentación oral"
+        ) { nombre = it }
+
+        Campo(
+            descripcion, "Descripción",
+            "Explica el objetivo general de la rúbrica.",
+            "Ej. Evaluar una exposición"
+        ) { descripcion = it }
     }
 
-    niveles.forEach { item ->
-        Tarjeta(AzulClaro) {
-            Text("${item.nombre}: ${item.puntaje} pts",
-                fontWeight = FontWeight.Bold)
-            Text(item.descripcion)
+    // 02. Criterio de evaluación
 
-            TextButton(
-                onClick = { niveles.remove(item) },
-                enabled = !vm.cargando
-            ) {
-                Text("Quitar", color = RojoSuave)
+    Tarjeta(MoradoClaro) {
+        Titulo("02 · Criterio de evaluación")
+        Text("Define qué vas a evaluar", fontSize = 13.sp)
+
+        Campo(
+            criterio, "Nombre del criterio",
+            "Aspecto específico que se evaluará en el estudiante.",
+            "Ej. Dominio del contenido"
+        ) { criterio = it }
+
+        Campo(
+            descripcionCriterio, "Descripción del criterio",
+            "Explica qué se espera observar en el estudiante.",
+            "Ej. Comprensión del tema"
+        ) { descripcionCriterio = it }
+
+        Campo(
+            maximo, "Puntaje máximo",
+            "Máxima cantidad de puntos que puede obtener en este criterio.",
+            "Ej. 10"
+        ) { maximo = it }
+    }
+
+    // 03. Niveles de desempeño
+
+    Tarjeta(AzulClaro) {
+        Titulo("03 · Niveles de desempeño")
+        Text("Define cómo asignar los puntos", fontSize = 13.sp)
+
+        Campo(
+            nivel, "Nombre del nivel",
+            "Categoría que representa el desempeño alcanzado.",
+            "Ej. Excelente"
+        ) { nivel = it }
+
+        Campo(
+            descripcionNivel, "Descripción del nivel",
+            "Condiciones que debe cumplir el estudiante para alcanzar este nivel.",
+            "Ej. Domina todo el contenido"
+        ) { descripcionNivel = it }
+
+        Campo(
+            puntos, "Puntaje",
+            "Puntos otorgados al nivel. No puede superar el máximo del criterio.",
+            "Ej. 10"
+        ) { puntos = it }
+
+        Boton(
+            "+ Agregar nivel",
+            !vm.cargando && nivel.isNotBlank() &&
+                    descripcionNivel.isNotBlank() &&
+                    puntajeMaximo > 0 && puntajeNivel != null &&
+                    puntajeNivel in 0..puntajeMaximo
+        ) {
+            niveles.add(
+                NivelDesempenoDTO(
+                    nombre = nivel.trim(),
+                    descripcion = descripcionNivel.trim(),
+                    puntaje = puntajeNivel ?: 0,
+                    orden = niveles.size + 1
+                )
+            )
+
+            nivel = ""
+            descripcionNivel = ""
+            puntos = ""
+        }
+
+        if (niveles.isNotEmpty()) {
+            HorizontalDivider()
+            Text(
+                "Niveles agregados (${niveles.size})",
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        niveles.forEachIndexed { indice, item ->
+            Tarjeta {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        item.nombre,
+                        modifier = Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold
+                    )
+                    EtiquetaPuntaje(item.puntaje, VerdeMenta)
+                }
+
+                Text(item.descripcion, fontSize = 13.sp)
+
+                Quitar("Quitar nivel", !vm.cargando) {
+                    niveles.removeAt(indice)
+                }
             }
         }
     }
 
-    Boton(
-        "Agregar criterio",
-        !vm.cargando && criterio.isNotBlank() &&
+    // Agregar criterio
+
+    OutlinedButton(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        enabled = !vm.cargando && criterio.isNotBlank() &&
                 puntajeMaximo > 0 && niveles.isNotEmpty() &&
-                niveles.all { it.puntaje in 0..puntajeMaximo }
-    ) {
-        criterios.add(
-            CriterioDTO(
-                nombre = criterio.trim(),
-                descripcion = descripcionCriterio.trim(),
-                puntajeMaximo = puntajeMaximo,
-                orden = criterios.size + 1,
-                niveles = niveles.mapIndexed { i, item ->
-                    item.copy(orden = i + 1)
-                }
+                niveles.all { it.puntaje in 0..puntajeMaximo },
+        onClick = {
+            criterios.add(
+                CriterioDTO(
+                    nombre = criterio.trim(),
+                    descripcion = descripcionCriterio.trim(),
+                    puntajeMaximo = puntajeMaximo,
+                    orden = criterios.size + 1,
+                    niveles = niveles.mapIndexed { i, item ->
+                        item.copy(orden = i + 1)
+                    }
+                )
             )
-        )
-        criterio = ""
-        descripcionCriterio = ""
-        maximo = ""
-        niveles.clear()
+
+            criterio = ""
+            descripcionCriterio = ""
+            maximo = ""
+            niveles.clear()
+        }
+    ) {
+        Text("+ Agregar criterio")
     }
 
-    criterios.forEach { item ->
+    // Criterios agregados
+
+    if (criterios.isNotEmpty()) {
+        Titulo("Criterios agregados (${criterios.size})")
+    }
+
+    criterios.forEachIndexed { indice, item ->
         Tarjeta(MoradoClaro) {
-            Text("${item.nombre}: ${item.puntajeMaximo} pts",
-                fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    item.nombre,
+                    modifier = Modifier.weight(1f),
+                    fontWeight = FontWeight.Bold
+                )
+                EtiquetaPuntaje(item.puntajeMaximo, Blanco)
+            }
+
+            if (!item.descripcion.isNullOrBlank()) {
+                Text(item.descripcion.orEmpty(), fontSize = 13.sp)
+            }
+
+            HorizontalDivider()
 
             item.niveles.forEach {
-                Text("• ${it.nombre}: ${it.puntaje} pts")
+                Row(Modifier.fillMaxWidth()) {
+                    Text(
+                        it.nombre,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        "${it.puntaje} pts",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
 
-            TextButton(
-                onClick = { criterios.remove(item) },
-                enabled = !vm.cargando
-            ) {
-                Text("Quitar criterio", color = RojoSuave)
+            Quitar("Quitar criterio", !vm.cargando) {
+                criterios.removeAt(indice)
             }
         }
     }
 
-    Encabezado(
-        "${criterios.sumOf { it.puntajeMaximo }} puntos",
-        "Puntaje total de la rúbrica",
-        DoradoClaro
-    )
+    // Resumen de puntaje
+
+    Tarjeta(DoradoClaro) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Puntaje total", fontWeight = FontWeight.Bold)
+                Text(
+                    "${criterios.size} criterios agregados",
+                    fontSize = 12.sp
+                )
+            }
+
+            Text(
+                "${criterios.sumOf { it.puntajeMaximo }} pts",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = VerdeInstitucional
+            )
+        }
+    }
 
     Boton(
         "Guardar rúbrica",
@@ -309,7 +423,14 @@ private fun Rubricas(vm: AcademicoViewModel) {
     ) {
         vm.crearRubrica(
             nombre, descripcion,
-            criterios.mapIndexed { i, item -> item.copy(orden = i + 1) }
+            criterios.mapIndexed { i, item ->
+                item.copy(
+                    orden = i + 1,
+                    niveles = item.niveles.mapIndexed { j, n ->
+                        n.copy(orden = j + 1)
+                    }
+                )
+            }
         )
     }
 
@@ -317,41 +438,96 @@ private fun Rubricas(vm: AcademicoViewModel) {
     Titulo("📁 Mis rúbricas")
 
     if (vm.rubricas.isEmpty() && !vm.cargando) {
-        Aviso("Todavía no has creado rúbricas.", MoradoClaro)
+        Aviso("Todavía no hay rúbricas almacenadas.", MoradoClaro)
     }
 
     vm.rubricas.forEach { rubrica ->
         key(rubrica.id) {
-            Tarjeta {
-                Titulo(rubrica.nombre)
-                Text(rubrica.descripcion.orEmpty())
+            TarjetaRubrica(vm, rubrica)
+        }
+    }
+}
 
-                Aviso(
-                    "Puntaje total: ${rubrica.puntajeTotal
-                        ?: rubrica.criterios.sumOf { it.puntajeMaximo }} pts",
-                    MoradoClaro
+@Composable
+private fun TarjetaRubrica(
+    vm: AcademicoViewModel,
+    rubrica: RubricaDTO
+) {
+    var mostrarDetalles by remember { mutableStateOf(false) }
+
+    Tarjeta {
+        Titulo(rubrica.nombre)
+        Text(rubrica.descripcion.orEmpty())
+
+        if (vm.esRubricaLocal(rubrica)) {
+            EstadoPendiente()
+        }
+
+        Aviso("Puntaje total: ${PuntajeTotal(rubrica)} pts", MoradoClaro)
+
+        rubrica.criterios.sortedBy { it.orden }.forEach {
+            Text("• ${it.nombre}: ${it.puntajeMaximo} pts")
+        }
+
+        Boton(
+            if (mostrarDetalles) "Ocultar detalles" else "Ver detalles",
+            !vm.cargando
+        ) {
+            mostrarDetalles = !mostrarDetalles
+        }
+
+        AnimatedVisibility(visible = mostrarDetalles) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DetallesRubrica(rubrica)
+            }
+        }
+
+        Desactivar(rubrica.nombre, !vm.cargando) {
+            vm.eliminarRubrica(rubrica)
+        }
+    }
+}
+
+@Composable
+private fun DetallesRubrica(rubrica: RubricaDTO) {
+    rubrica.criterios.sortedBy { it.orden }.forEach { criterio ->
+        Tarjeta(VerdeMenta) {
+            Text(
+                "${criterio.nombre} · ${criterio.puntajeMaximo} pts",
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(criterio.descripcion.orEmpty())
+
+            criterio.niveles.sortedByDescending { it.puntaje }.forEach { nivel ->
+                HorizontalDivider()
+
+                Text(
+                    "${nivel.nombre}: ${nivel.puntaje} pts",
+                    fontWeight = FontWeight.Bold
                 )
 
-                rubrica.criterios.forEach {
-                    Text("• ${it.nombre}: ${it.puntajeMaximo} pts")
-                }
-
-                Desactivar(rubrica.nombre, !vm.cargando) {
-                    vm.eliminarRubrica(rubrica)
-                }
+                Text(nivel.descripcion, fontSize = 12.sp)
             }
         }
     }
 }
 
-// EVALUACIONES
+private fun PuntajeTotal(rubrica: RubricaDTO): Int =
+    rubrica.puntajeTotal ?: rubrica.criterios.sumOf { it.puntajeMaximo }
+
+// ==================== EVALUACIONES ====================
 
 @Composable
 private fun Evaluaciones(vm: AcademicoViewModel) {
     var nombre by remember { mutableStateOf("") }
     var descripcion by remember { mutableStateOf("") }
     var exigencia by remember { mutableStateOf("60") }
-    var rubricaId by remember { mutableStateOf<Int?>(null) }
+
+    var rubricaId by remember(vm.cursoSeleccionado?.id) {
+        mutableStateOf<Int?>(null)
+    }
+
     var abiertoId by remember(vm.cursoSeleccionado?.id) {
         mutableStateOf<Int?>(null)
     }
@@ -363,7 +539,13 @@ private fun Evaluaciones(vm: AcademicoViewModel) {
     )
 
     SelectorCurso(vm)
-    if (vm.cursoSeleccionado == null) return
+
+    val curso = vm.cursoSeleccionado ?: return
+
+    if (vm.esCursoLocal(curso)) {
+        Aviso("Debes sincronizar el curso primero.", DoradoClaro)
+        return
+    }
 
     Tarjeta {
         Campo(nombre, "Nombre de la evaluación") { nombre = it }
@@ -373,14 +555,26 @@ private fun Evaluaciones(vm: AcademicoViewModel) {
 
     Titulo("Seleccionar rúbrica")
 
-    if (vm.rubricas.isEmpty()) {
-        Aviso("Primero debes crear una rúbrica.", DoradoClaro)
+    val rubricasDisponibles = vm.rubricas.filter {
+        (it.id ?: 0) > 0 && it.activo != false
     }
 
-    vm.rubricas.forEach { rubrica ->
+    if (rubricasDisponibles.isEmpty()) {
+        Aviso("Necesitas una rúbrica sincronizada.", DoradoClaro)
+    }
+
+    rubricasDisponibles.forEach { rubrica ->
         Opcion(rubrica.nombre, rubricaId == rubrica.id, !vm.cargando) {
             rubricaId = rubrica.id
         }
+    }
+
+    if (vm.rubricas.any { vm.esRubricaLocal(it) }) {
+        Text(
+            "Las rúbricas pendientes aparecerán aquí cuando se sincronicen.",
+            fontSize = 12.sp,
+            color = TextoSecundario
+        )
     }
 
     val porcentaje = exigencia.toIntOrNull()
@@ -389,7 +583,7 @@ private fun Evaluaciones(vm: AcademicoViewModel) {
         "Crear evaluación",
         !vm.cargando && nombre.isNotBlank() &&
                 rubricaId != null &&
-                vm.rubricas.any { it.id == rubricaId } &&
+                rubricasDisponibles.any { it.id == rubricaId } &&
                 porcentaje != null && porcentaje in 1..99
     ) {
         rubricaId?.let {
@@ -401,7 +595,7 @@ private fun Evaluaciones(vm: AcademicoViewModel) {
     Titulo("Evaluaciones del curso")
 
     if (vm.evaluaciones.isEmpty() && !vm.cargando) {
-        Aviso("Todavía no hay evaluaciones.")
+        Aviso("No hay evaluaciones cargadas.")
     }
 
     vm.evaluaciones.forEach { evaluacion ->
@@ -420,7 +614,10 @@ private fun Evaluaciones(vm: AcademicoViewModel) {
                     !vm.cargando && evaluacion.id != null
                 ) {
                     abiertoId = if (abierto) null else evaluacion.id
-                    if (!abierto) vm.seleccionarEvaluacion(evaluacion)
+
+                    if (!abierto) {
+                        vm.seleccionarEvaluacion(evaluacion)
+                    }
                 }
 
                 AnimatedVisibility(visible = abierto) {
@@ -436,27 +633,8 @@ private fun Evaluaciones(vm: AcademicoViewModel) {
                                 vm.rubricaSeleccionada?.let { rubrica ->
                                     Titulo("📝 ${rubrica.nombre}")
                                     Text(rubrica.descripcion.orEmpty())
-                                    Text("Puntaje máximo: ${rubrica.puntajeTotal
-                                        ?: rubrica.criterios.sumOf { it.puntajeMaximo }}")
-
-                                    rubrica.criterios.sortedBy { it.orden }.forEach { criterio ->
-                                        Tarjeta(VerdeMenta) {
-                                            Text(
-                                                "${criterio.nombre} · ${criterio.puntajeMaximo} pts",
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(criterio.descripcion.orEmpty())
-
-                                            criterio.niveles.sortedByDescending {
-                                                it.puntaje
-                                            }.forEach { nivel ->
-                                                HorizontalDivider()
-                                                Text("${nivel.nombre}: ${nivel.puntaje} pts",
-                                                    fontWeight = FontWeight.Bold)
-                                                Text(nivel.descripcion, fontSize = 12.sp)
-                                            }
-                                        }
-                                    }
+                                    Text("Puntaje máximo: ${PuntajeTotal(rubrica)}")
+                                    DetallesRubrica(rubrica)
                                 }
 
                                 ProgresoEvaluacion(vm, evaluacion)
@@ -474,7 +652,7 @@ private fun Evaluaciones(vm: AcademicoViewModel) {
     }
 }
 
-// PROGRESO
+// ==================== PROGRESO ====================
 
 @Composable
 private fun ProgresoEvaluacion(
@@ -486,6 +664,7 @@ private fun ProgresoEvaluacion(
     }.mapNotNull { it.id }.distinct()
 
     val total = ids.size
+
     val calificados = vm.calificaciones.filter {
         it.evaluacionId == evaluacion.id &&
                 it.matriculaId in ids && it.nota != null
@@ -515,7 +694,7 @@ private fun ProgresoEvaluacion(
 
         Text(
             when {
-                total == 0 -> "Todavía no hay estudiantes matriculados."
+                total == 0 -> "No hay estudiantes matriculados cargados."
                 pendientes == 0 -> "🎉 ¡Todos han sido calificados!"
                 else -> "Registra las notas pendientes desde la pestaña Notas."
             }
@@ -523,7 +702,7 @@ private fun ProgresoEvaluacion(
     }
 }
 
-// CALIFICACIONES
+// ==================== CALIFICACIONES ====================
 
 @Composable
 private fun Calificaciones(vm: AcademicoViewModel) {
@@ -534,7 +713,13 @@ private fun Calificaciones(vm: AcademicoViewModel) {
     )
 
     SelectorCurso(vm)
-    if (vm.cursoSeleccionado == null) return
+
+    val curso = vm.cursoSeleccionado ?: return
+
+    if (vm.esCursoLocal(curso)) {
+        Aviso("Debes sincronizar el curso primero.", DoradoClaro)
+        return
+    }
 
     Titulo("Seleccionar evaluación")
 
@@ -549,7 +734,7 @@ private fun Calificaciones(vm: AcademicoViewModel) {
     }
 
     if (vm.evaluaciones.isEmpty() && !vm.cargando) {
-        Aviso("Este curso todavía no tiene evaluaciones.")
+        Aviso("No hay evaluaciones cargadas para este curso.")
     }
 
     val evaluacion = vm.evaluacionSeleccionada ?: return
@@ -558,9 +743,11 @@ private fun Calificaciones(vm: AcademicoViewModel) {
     var matriculaId by remember(evaluacion.id) {
         mutableStateOf<Int?>(null)
     }
+
     var observacion by remember(evaluacion.id, matriculaId) {
         mutableStateOf("")
     }
+
     val seleccionados = remember(evaluacion.id, matriculaId) {
         mutableStateMapOf<Int, Int>()
     }
@@ -581,8 +768,11 @@ private fun Calificaciones(vm: AcademicoViewModel) {
 
     if (disponibles.isEmpty() && vm.error == null) {
         Aviso(
-            if (vm.matriculas.isEmpty()) "No hay estudiantes matriculados."
-            else "🎉 Todos los estudiantes ya fueron calificados.",
+            if (vm.matriculas.isEmpty()) {
+                "No hay estudiantes matriculados cargados."
+            } else {
+                "🎉 Todos los estudiantes ya fueron calificados."
+            },
             DoradoClaro
         )
     }
@@ -605,19 +795,19 @@ private fun Calificaciones(vm: AcademicoViewModel) {
                 Text("Máximo: ${criterio.puntajeMaximo} pts")
 
                 criterio.niveles.sortedByDescending { it.puntaje }.forEach { nivel ->
+                    val cId = criterio.id
+                    val nId = nivel.id
+
                     Opcion(
                         "${nivel.nombre} (${nivel.puntaje} pts)",
-                        criterio.id != null && nivel.id != null &&
-                                seleccionados[criterio.id] == nivel.id,
+                        cId != null && nId != null && seleccionados[cId] == nId,
                         !vm.cargando
                     ) {
-                        val cId = criterio.id
-                        val nId = nivel.id
-
                         if (cId != null && nId != null) {
                             seleccionados[cId] = nId
                         }
                     }
+
                     Text(nivel.descripcion, fontSize = 12.sp)
                 }
             }
@@ -625,15 +815,17 @@ private fun Calificaciones(vm: AcademicoViewModel) {
 
         val puntaje = rubrica.criterios.sumOf { criterio ->
             val nivelId = criterio.id?.let { seleccionados[it] }
+
             criterio.niveles.find {
                 nivelId != null && it.id == nivelId
             }?.puntaje ?: 0
         }
 
-        val total = rubrica.puntajeTotal
-            ?: rubrica.criterios.sumOf { it.puntajeMaximo }
-
-        Encabezado("$puntaje / $total pts", "Puntaje seleccionado", VerdeMenta)
+        Encabezado(
+            "$puntaje / ${PuntajeTotal(rubrica)} pts",
+            "Puntaje seleccionado",
+            VerdeMenta
+        )
 
         Campo(observacion, "Observación general") { observacion = it }
 
@@ -653,7 +845,9 @@ private fun Calificaciones(vm: AcademicoViewModel) {
     HorizontalDivider()
     Titulo("🏆 Calificaciones registradas")
 
-    val notas = vm.calificaciones.filter { it.evaluacionId == evaluacion.id }
+    val notas = vm.calificaciones.filter {
+        it.evaluacionId == evaluacion.id
+    }
 
     if (notas.isEmpty() && vm.error == null) {
         Aviso("Todavía no hay calificaciones.")
@@ -682,7 +876,7 @@ private fun Calificaciones(vm: AcademicoViewModel) {
     }
 }
 
-// COMPONENTES REUTILIZABLES
+// ==================== COMPONENTES REUTILIZABLES ====================
 
 @Composable
 private fun SelectorCurso(vm: AcademicoViewModel) {
@@ -693,9 +887,46 @@ private fun SelectorCurso(vm: AcademicoViewModel) {
     }
 
     vm.cursos.forEach { curso ->
-        Opcion(curso.nombre, vm.cursoSeleccionado?.id == curso.id, !vm.cargando) {
+        val nombre = if (vm.esCursoLocal(curso)) {
+            "${curso.nombre} · Pendiente"
+        } else {
+            curso.nombre
+        }
+
+        Opcion(nombre, vm.cursoSeleccionado?.id == curso.id, !vm.cargando) {
             vm.seleccionarCurso(curso)
         }
+    }
+}
+
+@Composable
+private fun EstadoPendiente() {
+    Surface(
+        color = DoradoClaro,
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Text(
+            "⏳ Pendiente de sincronización",
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextoPrincipal
+        )
+    }
+}
+
+@Composable
+private fun EtiquetaPuntaje(puntaje: Int, color: Color) {
+    Surface(
+        color = color,
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Text(
+            "$puntaje pts",
+            modifier = Modifier.padding(8.dp),
+            fontWeight = FontWeight.Bold,
+            color = VerdeInstitucional
+        )
     }
 }
 
@@ -710,7 +941,8 @@ private fun Encabezado(titulo: String, descripcion: String, color: Color) {
 @Composable
 private fun Titulo(texto: String) {
     Text(
-        texto, fontSize = 20.sp,
+        texto,
+        fontSize = 20.sp,
         fontWeight = FontWeight.Bold,
         color = VerdeInstitucional
     )
@@ -718,7 +950,9 @@ private fun Titulo(texto: String) {
 
 @Composable
 private fun Aviso(texto: String, color: Color = AzulClaro) {
-    Tarjeta(color) { Text(texto, fontSize = 14.sp) }
+    Tarjeta(color) {
+        Text(texto, fontSize = 14.sp)
+    }
 }
 
 @Composable
@@ -742,20 +976,84 @@ private fun Tarjeta(
     }
 }
 
+// Campo de texto con ayuda opcional
+
 @Composable
-private fun Campo(valor: String, etiqueta: String, onCambio: (String) -> Unit) {
+private fun Campo(
+    valor: String,
+    etiqueta: String,
+    descripcion: String = "",
+    ejemplo: String = "",
+    onCambio: (String) -> Unit
+) {
+    var mostrarAyuda by remember { mutableStateOf(false) }
+
     OutlinedTextField(
         value = valor,
         onValueChange = onCambio,
         label = { Text(etiqueta) },
+        placeholder = if (ejemplo.isNotBlank()) {
+            { Text(ejemplo, fontSize = 13.sp) }
+        } else null,
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = Blanco,
+            unfocusedContainerColor = Blanco,
+            focusedBorderColor = VerdeInstitucional,
+            unfocusedBorderColor = VerdeInstitucional.copy(alpha = 0.25f)
+        ),
+        trailingIcon = if (descripcion.isNotBlank()) {
+            {
+                IconButton(onClick = { mostrarAyuda = true }) {
+                    Icon(
+                        Icons.Default.Info,
+                        contentDescription = "Ayuda: $etiqueta",
+                        tint = VerdeInstitucional.copy(alpha = 0.65f)
+                    )
+                }
+            }
+        } else null
     )
+
+    if (mostrarAyuda) {
+        AlertDialog(
+            onDismissRequest = { mostrarAyuda = false },
+            icon = {
+                Icon(
+                    Icons.Default.Info,
+                    contentDescription = null,
+                    tint = VerdeInstitucional
+                )
+            },
+            title = { Text(etiqueta) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(descripcion)
+
+                    if (ejemplo.isNotBlank()) {
+                        Aviso(ejemplo, VerdeMenta)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { mostrarAyuda = false }) {
+                    Text("Entendido", color = VerdeInstitucional)
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun Boton(texto: String, habilitado: Boolean, onClick: () -> Unit) {
+private fun Boton(
+    texto: String,
+    habilitado: Boolean,
+    onClick: () -> Unit
+) {
     Button(
         onClick = onClick,
         enabled = habilitado,
@@ -763,6 +1061,17 @@ private fun Boton(texto: String, habilitado: Boolean, onClick: () -> Unit) {
         shape = RoundedCornerShape(14.dp)
     ) {
         Text(texto)
+    }
+}
+
+@Composable
+private fun Quitar(
+    texto: String,
+    habilitado: Boolean,
+    onClick: () -> Unit
+) {
+    TextButton(onClick = onClick, enabled = habilitado) {
+        Text(texto, color = RojoSuave)
     }
 }
 
@@ -786,11 +1095,15 @@ private fun Opcion(
 }
 
 @Composable
-private fun Desactivar(nombre: String, habilitado: Boolean, onConfirmar: () -> Unit) {
+private fun Desactivar(
+    nombre: String,
+    habilitado: Boolean,
+    onConfirmar: () -> Unit
+) {
     var mostrar by remember { mutableStateOf(false) }
 
-    TextButton(onClick = { mostrar = true }, enabled = habilitado) {
-        Text("Desactivar", color = RojoSuave)
+    Quitar("Desactivar", habilitado) {
+        mostrar = true
     }
 
     if (mostrar) {

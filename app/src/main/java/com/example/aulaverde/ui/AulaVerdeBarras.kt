@@ -25,61 +25,41 @@ fun AulaVerdeTopBar(
     onCerrarSesion: () -> Unit,
     isConnected: Boolean = true,
     cursosPendientes: Int = 0,
-    cursosEnRevision: Int = 0
+    cursosEnRevision: Int = 0,
+    rubricasPendientes: Int = 0,
+    rubricasEnRevision: Int = 0
 ) {
+    var mostrarEstado by remember { mutableStateOf(false) }
 
-    var mostrarEstado by remember {
-        mutableStateOf(false)
-    }
-
-    val mostrarIndicador =
-        !isConnected || cursosPendientes > 0
+    val totalPendientes = cursosPendientes + rubricasPendientes
+    val totalEnRevision = cursosEnRevision + rubricasEnRevision
+    val mostrarIndicador = !isConnected || totalPendientes > 0 || totalEnRevision > 0
 
     val colorEstado = when {
-
-        cursosEnRevision > 0 ->
-            Color(0xFFFFB74D)
-
-        !isConnected ->
-            Color(0xFFFFD54F)
-
-        else ->
-            Color(0xFF90CAF9)
+        totalEnRevision > 0 -> Color(0xFFFFB74D)
+        !isConnected -> Color(0xFFFFD54F)
+        else -> Color(0xFF90CAF9)
     }
 
     val iconoEstado = when {
-
-        cursosEnRevision > 0 ->
-            Icons.Default.Warning
-
-        !isConnected ->
-            Icons.Default.WifiOff
-
-        else ->
-            Icons.Default.Sync
+        totalEnRevision > 0 -> Icons.Default.Warning
+        !isConnected -> Icons.Default.WifiOff
+        else -> Icons.Default.Sync
     }
 
     Column {
-
         TopAppBar(
-
             title = {
-
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-
                     Box(
                         modifier = Modifier
                             .size(38.dp)
-                            .background(
-                                VerdeEsmeralda,
-                                RoundedCornerShape(12.dp)
-                            ),
+                            .background(VerdeEsmeralda, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-
                         Icon(
                             imageVector = Icons.Default.School,
                             contentDescription = "AulaVerde",
@@ -89,7 +69,6 @@ fun AulaVerdeTopBar(
                     }
 
                     Column {
-
                         Text(
                             text = "AulaVerde",
                             fontSize = 19.sp,
@@ -100,9 +79,7 @@ fun AulaVerdeTopBar(
                         )
 
                         Text(
-                            text = rolUsuario.ifBlank {
-                                "Formación académica"
-                            },
+                            text = rolUsuario.ifBlank { "Formación académica" },
                             fontSize = 11.sp,
                             color = VerdeMenta,
                             maxLines = 1,
@@ -111,37 +88,21 @@ fun AulaVerdeTopBar(
                     }
                 }
             },
-
             actions = {
-
-                // INDICADOR DE CONEXIÓN Y SINCRONIZACIÓN
-
                 if (mostrarIndicador) {
-
-                    IconButton(
-                        onClick = {
-                            mostrarEstado = true
-                        }
-                    ) {
-
+                    IconButton(onClick = { mostrarEstado = true }) {
                         BadgedBox(
-
                             badge = {
-
-                                if (cursosPendientes > 0) {
-
+                                if (totalPendientes > 0) {
                                     Badge(
                                         containerColor = colorEstado,
                                         contentColor = VerdeInstitucional
                                     ) {
-
                                         Text(
-                                            text = if (
-                                                cursosPendientes > 99
-                                            ) {
+                                            text = if (totalPendientes > 99) {
                                                 "99+"
                                             } else {
-                                                cursosPendientes.toString()
+                                                totalPendientes.toString()
                                             },
                                             fontSize = 10.sp
                                         )
@@ -149,11 +110,9 @@ fun AulaVerdeTopBar(
                                 }
                             }
                         ) {
-
                             Icon(
                                 imageVector = iconoEstado,
-                                contentDescription =
-                                    "Estado de conexión y sincronización",
+                                contentDescription = "Estado de conexión y sincronización",
                                 tint = colorEstado,
                                 modifier = Modifier.size(24.dp)
                             )
@@ -161,12 +120,7 @@ fun AulaVerdeTopBar(
                     }
                 }
 
-                // PERFIL
-
-                IconButton(
-                    onClick = onPerfilClick
-                ) {
-
+                IconButton(onClick = onPerfilClick) {
                     Icon(
                         imageVector = Icons.Default.AccountCircle,
                         contentDescription = "Mi perfil",
@@ -175,12 +129,7 @@ fun AulaVerdeTopBar(
                     )
                 }
 
-                // CERRAR SESIÓN
-
-                IconButton(
-                    onClick = onCerrarSesion
-                ) {
-
+                IconButton(onClick = onCerrarSesion) {
                     Icon(
                         imageVector = Icons.Default.Logout,
                         contentDescription = "Cerrar sesión",
@@ -189,17 +138,12 @@ fun AulaVerdeTopBar(
                     )
                 }
 
-                Spacer(
-                    Modifier.width(4.dp)
-                )
+                Spacer(Modifier.width(4.dp))
             },
-
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = VerdeInstitucional
             )
         )
-
-        // DETALLE INSTITUCIONAL DORADO
 
         Box(
             modifier = Modifier
@@ -209,18 +153,12 @@ fun AulaVerdeTopBar(
         )
     }
 
-    // DIÁLOGO DE ESTADO
+    // Diálogo de conexión y sincronización
 
     if (mostrarEstado) {
-
         AlertDialog(
-
-            onDismissRequest = {
-                mostrarEstado = false
-            },
-
+            onDismissRequest = { mostrarEstado = false },
             icon = {
-
                 Icon(
                     imageVector = iconoEstado,
                     contentDescription = null,
@@ -228,174 +166,109 @@ fun AulaVerdeTopBar(
                     modifier = Modifier.size(32.dp)
                 )
             },
-
             title = {
-
                 Text(
                     text = "Estado de AulaVerde",
                     fontWeight = FontWeight.Bold
                 )
             },
-
             text = {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
 
-                Column(
-                    verticalArrangement =
-                        Arrangement.spacedBy(16.dp)
-                ) {
-
-                    // ESTADO DE INTERNET
-
-                    Row(
-                        verticalAlignment =
-                            Alignment.CenterVertically,
-                        horizontalArrangement =
-                            Arrangement.spacedBy(12.dp)
-                    ) {
-
-                        Icon(
-                            imageVector = if (isConnected) {
-                                Icons.Default.Wifi
-                            } else {
-                                Icons.Default.WifiOff
-                            },
-                            contentDescription = null,
-                            tint = if (isConnected) {
-                                VerdeEsmeralda
-                            } else {
-                                Color(0xFFD68910)
-                            }
-                        )
-
-                        Column {
-
-                            Text(
-                                text = if (isConnected) {
-                                    "Conectado a Internet"
-                                } else {
-                                    "Sin conexión a Internet"
-                                },
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Text(
-                                text = if (isConnected) {
-                                    "El dispositivo tiene acceso a Internet."
-                                } else {
-                                    "Puedes utilizar las funciones disponibles sin conexión."
-                                },
-                                fontSize = 13.sp
-                            )
+                    ItemEstado(
+                        icono = if (isConnected) {
+                            Icons.Default.Wifi
+                        } else {
+                            Icons.Default.WifiOff
+                        },
+                        color = if (isConnected) {
+                            VerdeEsmeralda
+                        } else {
+                            Color(0xFFD68910)
+                        },
+                        titulo = if (isConnected) {
+                            "Conectado a Internet"
+                        } else {
+                            "Sin conexión a Internet"
+                        },
+                        descripcion = if (isConnected) {
+                            "El dispositivo tiene acceso a Internet."
+                        } else {
+                            "Puedes utilizar las funciones disponibles sin conexión."
                         }
-                    }
+                    )
 
                     HorizontalDivider()
 
-                    // ESTADO DE SINCRONIZACIÓN
+                    ItemEstado(
+                        icono = if (totalPendientes == 0) {
+                            Icons.Default.CheckCircle
+                        } else {
+                            Icons.Default.Sync
+                        },
+                        color = if (totalPendientes == 0) {
+                            VerdeEsmeralda
+                        } else {
+                            Color(0xFF1565C0)
+                        },
+                        titulo = if (totalPendientes == 0) {
+                            "Sin cambios pendientes"
+                        } else {
+                            "Cambios pendientes: $totalPendientes"
+                        },
+                        descripcion = when {
+                            totalPendientes == 0 ->
+                                "No hay cambios locales pendientes de envío."
 
-                    Row(
-                        verticalAlignment =
-                            Alignment.CenterVertically,
-                        horizontalArrangement =
-                            Arrangement.spacedBy(12.dp)
-                    ) {
+                            totalEnRevision > 0 ->
+                                "Hay operaciones pendientes de confirmación."
 
-                        Icon(
-                            imageVector = if (
-                                cursosPendientes == 0
-                            ) {
-                                Icons.Default.CheckCircle
-                            } else {
-                                Icons.Default.Sync
-                            },
-                            contentDescription = null,
-                            tint = if (
-                                cursosPendientes == 0
-                            ) {
-                                VerdeEsmeralda
-                            } else {
-                                Color(0xFF1565C0)
-                            }
-                        )
+                            !isConnected ->
+                                "Se sincronizarán al recuperar Internet."
 
-                        Column {
+                            else ->
+                                "Esperando sincronización con el servidor."
+                        }
+                    )
 
-                            Text(
-                                text = if (
-                                    cursosPendientes == 0
-                                ) {
-                                    "Sin cursos pendientes"
-                                } else {
-                                    "Cursos pendientes: $cursosPendientes"
-                                },
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Text(
-                                text = when {
-
-                                    cursosPendientes == 0 ->
-                                        "No hay cambios locales de cursos pendientes de envío."
-
-                                    cursosEnRevision > 0 ->
-                                        "Hay operaciones pendientes de confirmación."
-
-                                    !isConnected ->
-                                        "Se sincronizarán al recuperar Internet."
-
-                                    else ->
-                                        "Esperando sincronización con el servidor."
-                                },
-                                fontSize = 13.sp
-                            )
+                    if (totalPendientes > 0) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    VerdeMenta.copy(alpha = 0.25f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ContadorEstado("Cursos", cursosPendientes)
+                            ContadorEstado("Rúbricas", rubricasPendientes)
                         }
                     }
 
-                    // OPERACIONES PENDIENTES DE CONFIRMACIÓN
-
-                    if (cursosEnRevision > 0) {
-
+                    if (totalEnRevision > 0) {
                         HorizontalDivider()
 
-                        Row(
-                            verticalAlignment =
-                                Alignment.CenterVertically,
-                            horizontalArrangement =
-                                Arrangement.spacedBy(12.dp)
+                        ItemEstado(
+                            icono = Icons.Default.Warning,
+                            color = Color(0xFFD68910),
+                            titulo = "Pendientes de confirmación: $totalEnRevision",
+                            descripcion = "El envío está en curso o su resultado todavía no ha sido confirmado por el servidor."
+                        )
+
+                        Column(
+                            modifier = Modifier.padding(start = 36.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-
-                            Icon(
-                                imageVector =
-                                    Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = Color(0xFFD68910)
-                            )
-
-                            Column {
-
-                                Text(
-                                    text = "Pendientes de confirmación: $cursosEnRevision",
-                                    fontWeight = FontWeight.Bold
-                                )
-
-                                Text(
-                                    text = "El envío está en curso o su resultado todavía no ha sido confirmado por el servidor.",
-                                    fontSize = 13.sp
-                                )
-                            }
+                            ContadorEstado("Cursos", cursosEnRevision)
+                            ContadorEstado("Rúbricas", rubricasEnRevision)
                         }
                     }
                 }
             },
-
             confirmButton = {
-
-                TextButton(
-                    onClick = {
-                        mostrarEstado = false
-                    }
-                ) {
-
+                TextButton(onClick = { mostrarEstado = false }) {
                     Text(
                         text = "Entendido",
                         color = VerdeInstitucional,
@@ -407,7 +280,60 @@ fun AulaVerdeTopBar(
     }
 }
 
-// BARRA DE NAVEGACIÓN INFERIOR
+// Componentes reutilizables de estado
+
+@Composable
+private fun ItemEstado(
+    icono: ImageVector,
+    color: Color,
+    titulo: String,
+    descripcion: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icono,
+            contentDescription = null,
+            tint = color
+        )
+
+        Column {
+            Text(
+                text = titulo,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                text = descripcion,
+                fontSize = 13.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun ContadorEstado(titulo: String, cantidad: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = titulo,
+            fontSize = 13.sp
+        )
+
+        Text(
+            text = cantidad.toString(),
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp
+        )
+    }
+}
+
+// Barra de navegación inferior
 
 @Composable
 fun AulaVerdeBottomBar(
@@ -418,22 +344,16 @@ fun AulaVerdeBottomBar(
     onDocumentosClick: () -> Unit,
     onPerfilClick: () -> Unit
 ) {
-
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = Blanco,
-        shape = RoundedCornerShape(
-            topStart = 22.dp,
-            topEnd = 22.dp
-        ),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         shadowElevation = 8.dp
     ) {
-
         NavigationBar(
             containerColor = Color.Transparent,
             tonalElevation = 0.dp
         ) {
-
             ItemNavegacion(
                 seleccionado = pantallaActual == "home",
                 icono = Icons.Default.Home,
@@ -444,11 +364,7 @@ fun AulaVerdeBottomBar(
             ItemNavegacion(
                 seleccionado = pantallaActual == "academico",
                 icono = Icons.Default.School,
-                titulo = if (esDocenteOInstructor) {
-                    "Académico"
-                } else {
-                    "Mis notas"
-                },
+                titulo = if (esDocenteOInstructor) "Académico" else "Mis notas",
                 onClick = onAcademicoClick
             )
 
@@ -460,9 +376,7 @@ fun AulaVerdeBottomBar(
             )
 
             ItemNavegacion(
-                seleccionado =
-                    pantallaActual == "perfil" ||
-                            pantallaActual == "editarPerfil",
+                seleccionado = pantallaActual in listOf("perfil", "editarPerfil"),
                 icono = Icons.Default.Person,
                 titulo = "Perfil",
                 onClick = onPerfilClick
@@ -471,8 +385,6 @@ fun AulaVerdeBottomBar(
     }
 }
 
-// COMPONENTE REUTILIZABLE DE NAVEGACIÓN
-
 @Composable
 private fun RowScope.ItemNavegacion(
     seleccionado: Boolean,
@@ -480,22 +392,17 @@ private fun RowScope.ItemNavegacion(
     titulo: String,
     onClick: () -> Unit
 ) {
-
     NavigationBarItem(
         selected = seleccionado,
         onClick = onClick,
-
         icon = {
-
             Icon(
                 imageVector = icono,
                 contentDescription = titulo,
                 modifier = Modifier.size(25.dp)
             )
         },
-
         label = {
-
             Text(
                 text = titulo,
                 fontSize = 11.sp,
@@ -507,9 +414,7 @@ private fun RowScope.ItemNavegacion(
                 maxLines = 1
             )
         },
-
         alwaysShowLabel = true,
-
         colors = NavigationBarItemDefaults.colors(
             selectedIconColor = VerdeInstitucional,
             selectedTextColor = VerdeInstitucional,

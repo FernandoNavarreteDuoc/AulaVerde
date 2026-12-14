@@ -23,25 +23,22 @@ class SyncWorker(
 
     private val cursoDao = database.cursoDao()
 
+    private val rubricaSync = RubricaSync(context)
+
     private val sessionManager =
         SessionManager(context)
 
     private val api = RetrofitClient.apiSinReintentos
 
     companion object {
-
         private const val TAG = "AulaVerdeSync"
     }
 
     override suspend fun doWork(): Result {
 
-        val cuentaId = inputData.getInt(
-            "cuentaId",
-            -1
-        )
+        val cuentaId = inputData.getInt("cuentaId", -1)
 
         if (cuentaId <= 0) {
-
             return Result.failure()
         }
 
@@ -51,7 +48,6 @@ class SyncWorker(
                 ?: return Result.success()
 
             if (sesion.usuario.id != cuentaId) {
-
                 return Result.success()
             }
 
@@ -59,7 +55,6 @@ class SyncWorker(
                 sesion.usuario.rol.nombre !in
                 listOf("DOCENTE", "INSTRUCTOR")
             ) {
-
                 return Result.success()
             }
 
@@ -70,10 +65,13 @@ class SyncWorker(
 
             var requiereReintento = false
 
+            // ========================================
+            // SINCRONIZAR CURSOS
+            // ========================================
+
             for (curso in pendientes) {
 
                 if (isStopped) {
-
                     return Result.retry()
                 }
 
@@ -85,7 +83,6 @@ class SyncWorker(
                     sesionActual.usuario.id != cuentaId ||
                     sesionActual.token != sesion.token
                 ) {
-
                     return Result.success()
                 }
 
@@ -121,12 +118,10 @@ class SyncWorker(
                 when (resultado) {
 
                     EstadoSync.REINTENTAR -> {
-
                         requiereReintento = true
                     }
 
                     EstadoSync.SESION_INVALIDA -> {
-
                         return Result.success()
                     }
 
@@ -134,12 +129,35 @@ class SyncWorker(
                 }
             }
 
+            // ========================================
+            // SINCRONIZAR RÚBRICAS
+            // ========================================
+
+            if (isStopped) {
+                return Result.retry()
+            }
+
+            val resultadoRubricas = rubricaSync.sincronizar(
+                cuentaId,
+                sesion.token
+            )
+
+            when (resultadoRubricas) {
+
+                RubricaSync.EstadoSync.REINTENTAR -> {
+                    requiereReintento = true
+                }
+
+                RubricaSync.EstadoSync.SESION_INVALIDA -> {
+                    return Result.success()
+                }
+
+                else -> Unit
+            }
+
             return if (requiereReintento) {
-
                 Result.retry()
-
             } else {
-
                 Result.success()
             }
 
@@ -189,8 +207,7 @@ class SyncWorker(
 
                 cursoDao.actualizarCurso(
                     actual.copy(
-                        operacionPendiente =
-                            "REVISAR_CREACION"
+                        operacionPendiente = "REVISAR_CREACION"
                     )
                 )
 
@@ -199,7 +216,6 @@ class SyncWorker(
         }
 
         if (!reservado) {
-
             return EstadoSync.REINTENTAR
         }
 
@@ -216,27 +232,23 @@ class SyncWorker(
                 val remoto = respuesta.body()
 
                 if (remoto?.id == null) {
-
                     return EstadoSync.OMITIR
                 }
 
                 guardarSincronizado(
                     curso.copy(
-                        operacionPendiente =
-                            "REVISAR_CREACION"
+                        operacionPendiente = "REVISAR_CREACION"
                     ),
                     remoto
                 )
 
-                Log.d(
-                    TAG,
-                    "Curso creado: ${remoto.id}"
-                )
+                Log.d(TAG, "Curso creado: ${remoto.id}")
 
                 return EstadoSync.COMPLETADO
             }
 
-            if (respuesta.code() == 401 ||
+            if (
+                respuesta.code() == 401 ||
                 respuesta.code() == 403
             ) {
 
@@ -245,12 +257,13 @@ class SyncWorker(
                 return EstadoSync.SESION_INVALIDA
             }
 
-            Log.w(
-                TAG,
-                "Creación pendiente de revisión"
-            )
+            Log.w(TAG, "Creación pendiente de revisión")
 
             return EstadoSync.OMITIR
+
+        } catch (e: CancellationException) {
+
+            throw e
 
         } catch (e: IOException) {
 
@@ -280,8 +293,7 @@ class SyncWorker(
 
             if (
                 actual == curso.copy(
-                    operacionPendiente =
-                        "REVISAR_CREACION"
+                    operacionPendiente = "REVISAR_CREACION"
                 )
             ) {
 
@@ -313,17 +325,12 @@ class SyncWorker(
             val remoto = respuesta.body()
                 ?: return EstadoSync.REINTENTAR
 
-            guardarSincronizado(
-                curso,
-                remoto
-            )
+            guardarSincronizado(curso, remoto)
 
             return EstadoSync.COMPLETADO
         }
 
-        return evaluarRespuesta(
-            respuesta.code()
-        )
+        return evaluarRespuesta(respuesta.code())
     }
 
     // ========================================
@@ -347,11 +354,10 @@ class SyncWorker(
 
             database.withTransaction {
 
-                val actual =
-                    cursoDao.buscarPorIdLocal(
-                        curso.idLocal,
-                        curso.cuentaId
-                    )
+                val actual = cursoDao.buscarPorIdLocal(
+                    curso.idLocal,
+                    curso.cuentaId
+                )
 
                 if (actual == curso) {
 
@@ -368,9 +374,7 @@ class SyncWorker(
             return EstadoSync.COMPLETADO
         }
 
-        return evaluarRespuesta(
-            respuesta.code()
-        )
+        return evaluarRespuesta(respuesta.code())
     }
 
     // ========================================
@@ -386,22 +390,19 @@ class SyncWorker(
 
         database.withTransaction {
 
-            val actual =
-                cursoDao.buscarPorIdLocal(
-                    local.idLocal,
-                    local.cuentaId
-                ) ?: return@withTransaction
+            val actual = cursoDao.buscarPorIdLocal(
+                local.idLocal,
+                local.cuentaId
+            ) ?: return@withTransaction
 
             if (actual != local) {
-
                 return@withTransaction
             }
 
-            val existente =
-                cursoDao.buscarPorIdRemoto(
-                    idRemoto,
-                    local.cuentaId
-                )
+            val existente = cursoDao.buscarPorIdRemoto(
+                idRemoto,
+                local.cuentaId
+            )
 
             if (
                 existente != null &&
@@ -409,7 +410,6 @@ class SyncWorker(
             ) {
 
                 if (!existente.sincronizado) {
-
                     return@withTransaction
                 }
 
@@ -424,12 +424,10 @@ class SyncWorker(
                     idRemoto = idRemoto,
                     nombre = remoto.nombre,
                     descripcion = remoto.descripcion,
-                    fechaCreacion =
-                        remoto.fechaCreacion,
+                    fechaCreacion = remoto.fechaCreacion,
                     activo = remoto.activo,
-                    usuarioId =
-                        remoto.usuarioId
-                            ?: local.cuentaId,
+                    usuarioId = remoto.usuarioId
+                        ?: local.cuentaId,
                     sincronizado = true,
                     operacionPendiente = null
                 )
