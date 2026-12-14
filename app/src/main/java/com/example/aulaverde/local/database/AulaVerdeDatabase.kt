@@ -6,43 +6,38 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.example.aulaverde.local.dao.CursoDao
-import com.example.aulaverde.local.dao.RubricaDao
-import com.example.aulaverde.local.entity.CursoEntity
-import com.example.aulaverde.local.entity.RubricaEntity
-import com.example.aulaverde.local.entity.CriterioEntity
-import com.example.aulaverde.local.entity.NivelDesempenoEntity
+import com.example.aulaverde.local.dao.*
+import com.example.aulaverde.local.entity.*
 
 @Database(
     entities = [
         CursoEntity::class,
         RubricaEntity::class,
         CriterioEntity::class,
-        NivelDesempenoEntity::class
+        NivelDesempenoEntity::class,
+        EstudianteEntity::class,
+        MatriculaEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AulaVerdeDatabase : RoomDatabase() {
 
     abstract fun cursoDao(): CursoDao
-
     abstract fun rubricaDao(): RubricaDao
+    abstract fun estudianteDao(): EstudianteDao
+    abstract fun matriculaDao(): MatriculaDao
 
     companion object {
 
         @Volatile
         private var INSTANCE: AulaVerdeDatabase? = null
 
-        // Migración de la versión 1 a la versión 2
+        // Migración 1 -> 2: Rúbricas
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
 
-            override fun migrate(
-                db: SupportSQLiteDatabase
-            ) {
-
-                // Crear tabla de rúbricas
+            override fun migrate(db: SupportSQLiteDatabase) {
 
                 db.execSQL("""
                     CREATE TABLE IF NOT EXISTS rubricas (
@@ -60,15 +55,11 @@ abstract class AulaVerdeDatabase : RoomDatabase() {
                     )
                 """.trimIndent())
 
-                // Crear índice de rúbricas
-
                 db.execSQL("""
                     CREATE UNIQUE INDEX IF NOT EXISTS
                     index_rubricas_cuentaId_idRemoto
                     ON rubricas (cuentaId, idRemoto)
                 """.trimIndent())
-
-                // Crear tabla de criterios
 
                 db.execSQL("""
                     CREATE TABLE IF NOT EXISTS criterios (
@@ -86,15 +77,11 @@ abstract class AulaVerdeDatabase : RoomDatabase() {
                     )
                 """.trimIndent())
 
-                // Crear índice de criterios
-
                 db.execSQL("""
                     CREATE INDEX IF NOT EXISTS
                     index_criterios_rubricaIdLocal
                     ON criterios (rubricaIdLocal)
                 """.trimIndent())
-
-                // Crear tabla de niveles de desempeño
 
                 db.execSQL("""
                     CREATE TABLE IF NOT EXISTS niveles_desempeno (
@@ -112,8 +99,6 @@ abstract class AulaVerdeDatabase : RoomDatabase() {
                     )
                 """.trimIndent())
 
-                // Crear índice de niveles de desempeño
-
                 db.execSQL("""
                     CREATE INDEX IF NOT EXISTS
                     index_niveles_desempeno_criterioIdLocal
@@ -122,27 +107,70 @@ abstract class AulaVerdeDatabase : RoomDatabase() {
             }
         }
 
-        fun obtenerInstancia(
-            context: Context
-        ): AulaVerdeDatabase {
+        // Migración 2 -> 3: Estudiantes y matrículas
 
-            return INSTANCE ?: synchronized(this) {
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
 
-                val instancia = INSTANCE
-                    ?: Room.databaseBuilder(
-                        context.applicationContext,
-                        AulaVerdeDatabase::class.java,
-                        "aulaverde_database"
+            override fun migrate(db: SupportSQLiteDatabase) {
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS estudiantes (
+                        idLocal INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        idRemoto INTEGER NOT NULL,
+                        nombre TEXT NOT NULL,
+                        apellido TEXT NOT NULL,
+                        correo TEXT NOT NULL,
+                        activo INTEGER NOT NULL,
+                        rolId INTEGER NOT NULL,
+                        rolNombre TEXT NOT NULL,
+                        cuentaId INTEGER NOT NULL
                     )
-                        .addMigrations(MIGRATION_1_2)
-                        .build()
-                        .also {
+                """.trimIndent())
 
-                            INSTANCE = it
-                        }
+                db.execSQL("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS
+                    index_estudiantes_cuentaId_idRemoto
+                    ON estudiantes (cuentaId, idRemoto)
+                """.trimIndent())
 
-                instancia
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS matriculas (
+                        idLocal INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        idRemoto INTEGER,
+                        fechaMatricula TEXT,
+                        activo INTEGER,
+                        estudianteId INTEGER NOT NULL,
+                        cursoIdLocal INTEGER NOT NULL,
+                        cuentaId INTEGER NOT NULL,
+                        sincronizado INTEGER NOT NULL,
+                        operacionPendiente TEXT
+                    )
+                """.trimIndent())
+
+                db.execSQL("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS
+                    index_matriculas_cuentaId_idRemoto
+                    ON matriculas (cuentaId, idRemoto)
+                """.trimIndent())
+
+                db.execSQL("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS
+                    index_matriculas_cuentaId_cursoIdLocal_estudianteId
+                    ON matriculas (cuentaId, cursoIdLocal, estudianteId)
+                """.trimIndent())
             }
         }
+
+        fun obtenerInstancia(context: Context): AulaVerdeDatabase =
+            INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    AulaVerdeDatabase::class.java,
+                    "aulaverde_database"
+                )
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .build()
+                    .also { INSTANCE = it }
+            }
     }
 }

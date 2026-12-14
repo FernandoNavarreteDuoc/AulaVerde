@@ -92,6 +92,7 @@ fun RubricasScreen(
 private fun Cursos(vm: AcademicoViewModel) {
     var nombre by remember { mutableStateOf("") }
     var descripcion by remember { mutableStateOf("") }
+    var busqueda by remember { mutableStateOf("") }
 
     Encabezado(
         "📚 Crear curso",
@@ -117,23 +118,17 @@ private fun Cursos(vm: AcademicoViewModel) {
         Titulo(curso.nombre)
         Text(curso.descripcion.orEmpty())
 
-        if (esLocal) {
-            EstadoPendiente()
-        } else {
-            Text("👥 ${vm.matriculas.size} estudiantes matriculados")
+        if (esLocal) EstadoPendiente()
+
+        Text("👥 ${vm.matriculas.size} estudiantes matriculados")
+
+        Boton("Actualizar matrículas", !vm.cargando) {
+            vm.recargarMatriculas()
         }
 
         Desactivar(curso.nombre, !vm.cargando) {
             vm.eliminarCurso(curso)
         }
-    }
-
-    if (esLocal) {
-        Aviso(
-            "Sincroniza este curso antes de matricular estudiantes.",
-            DoradoClaro
-        )
-        return
     }
 
     Titulo("Estudiantes matriculados")
@@ -150,6 +145,8 @@ private fun Cursos(vm: AcademicoViewModel) {
                     fontWeight = FontWeight.Bold
                 )
 
+                if (vm.esMatriculaLocal(matricula)) EstadoPendiente()
+
                 Desactivar("matrícula", !vm.cargando) {
                     vm.eliminarMatricula(matricula)
                 }
@@ -159,14 +156,36 @@ private fun Cursos(vm: AcademicoViewModel) {
 
     Titulo("Estudiantes disponibles")
 
+    Campo(
+        busqueda,
+        "Buscar estudiante",
+        ejemplo = "Nombre, apellido o correo"
+    ) {
+        busqueda = it
+    }
+
+    val idsMatriculados = vm.matriculas.map { it.estudianteId }.toSet()
+
     val disponibles = vm.estudiantes.filter { estudiante ->
-        vm.matriculas.none {
-            it.estudianteId == estudiante.id && it.cursoId == curso.id
-        }
+        estudiante.activo && estudiante.id !in idsMatriculados &&
+                "${estudiante.nombre} ${estudiante.apellido} ${estudiante.correo}"
+                    .contains(busqueda.trim(), ignoreCase = true)
     }
 
     if (disponibles.isEmpty() && !vm.cargando) {
-        Aviso("No hay estudiantes disponibles cargados.", DoradoClaro)
+        Aviso(
+            when {
+                vm.estudiantes.isEmpty() ->
+                    "No hay estudiantes almacenados."
+
+                busqueda.isNotBlank() ->
+                    "No se encontraron coincidencias."
+
+                else ->
+                    "No hay estudiantes disponibles."
+            },
+            DoradoClaro
+        )
     }
 
     disponibles.forEach { estudiante ->
@@ -175,6 +194,7 @@ private fun Cursos(vm: AcademicoViewModel) {
                 "${estudiante.nombre} ${estudiante.apellido}",
                 fontWeight = FontWeight.Bold
             )
+
             Text(estudiante.correo, fontSize = 13.sp)
 
             Boton("Matricular", !vm.cargando) {
@@ -296,6 +316,7 @@ private fun Rubricas(vm: AcademicoViewModel) {
 
         if (niveles.isNotEmpty()) {
             HorizontalDivider()
+
             Text(
                 "Niveles agregados (${niveles.size})",
                 fontWeight = FontWeight.Bold
@@ -310,6 +331,7 @@ private fun Rubricas(vm: AcademicoViewModel) {
                         modifier = Modifier.weight(1f),
                         fontWeight = FontWeight.Bold
                     )
+
                     EtiquetaPuntaje(item.puntaje, VerdeMenta)
                 }
 
@@ -366,6 +388,7 @@ private fun Rubricas(vm: AcademicoViewModel) {
                     modifier = Modifier.weight(1f),
                     fontWeight = FontWeight.Bold
                 )
+
                 EtiquetaPuntaje(item.puntajeMaximo, Blanco)
             }
 
@@ -382,6 +405,7 @@ private fun Rubricas(vm: AcademicoViewModel) {
                         modifier = Modifier.weight(1f),
                         fontSize = 13.sp
                     )
+
                     Text(
                         "${it.puntaje} pts",
                         fontSize = 13.sp,
@@ -402,6 +426,7 @@ private fun Rubricas(vm: AcademicoViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Puntaje total", fontWeight = FontWeight.Bold)
+
                 Text(
                     "${criterios.size} criterios agregados",
                     fontSize = 12.sp
@@ -564,7 +589,11 @@ private fun Evaluaciones(vm: AcademicoViewModel) {
     }
 
     rubricasDisponibles.forEach { rubrica ->
-        Opcion(rubrica.nombre, rubricaId == rubrica.id, !vm.cargando) {
+        Opcion(
+            rubrica.nombre,
+            rubricaId == rubrica.id,
+            !vm.cargando
+        ) {
             rubricaId = rubrica.id
         }
     }
@@ -621,9 +650,12 @@ private fun Evaluaciones(vm: AcademicoViewModel) {
                 }
 
                 AnimatedVisibility(visible = abierto) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         when {
-                            vm.cargando -> Text("Cargando detalles...")
+                            vm.cargando ->
+                                Text("Cargando detalles...")
 
                             vm.error != null ||
                                     vm.evaluacionSeleccionada?.id != evaluacion.id ->
@@ -634,6 +666,7 @@ private fun Evaluaciones(vm: AcademicoViewModel) {
                                     Titulo("📝 ${rubrica.nombre}")
                                     Text(rubrica.descripcion.orEmpty())
                                     Text("Puntaje máximo: ${PuntajeTotal(rubrica)}")
+
                                     DetallesRubrica(rubrica)
                                 }
 
@@ -694,9 +727,14 @@ private fun ProgresoEvaluacion(
 
         Text(
             when {
-                total == 0 -> "No hay estudiantes matriculados cargados."
-                pendientes == 0 -> "🎉 ¡Todos han sido calificados!"
-                else -> "Registra las notas pendientes desde la pestaña Notas."
+                total == 0 ->
+                    "No hay estudiantes matriculados cargados."
+
+                pendientes == 0 ->
+                    "🎉 ¡Todos han sido calificados!"
+
+                else ->
+                    "Registra las notas pendientes desde la pestaña Notas."
             }
         )
     }
@@ -755,7 +793,8 @@ private fun Calificaciones(vm: AcademicoViewModel) {
     if (vm.cargando) return
 
     val disponibles = vm.matriculas.filter { matricula ->
-        matricula.cursoId == evaluacion.cursoId &&
+        (matricula.id ?: 0) > 0 &&
+                matricula.cursoId == evaluacion.cursoId &&
                 matricula.activo != false &&
                 vm.calificaciones.none {
                     it.matriculaId == matricula.id &&
@@ -768,10 +807,15 @@ private fun Calificaciones(vm: AcademicoViewModel) {
 
     if (disponibles.isEmpty() && vm.error == null) {
         Aviso(
-            if (vm.matriculas.isEmpty()) {
-                "No hay estudiantes matriculados cargados."
-            } else {
-                "🎉 Todos los estudiantes ya fueron calificados."
+            when {
+                vm.matriculas.isEmpty() ->
+                    "No hay estudiantes matriculados."
+
+                vm.matriculas.any { vm.esMatriculaLocal(it) } ->
+                    "Hay matrículas pendientes de sincronización."
+
+                else ->
+                    "🎉 Todos los estudiantes ya fueron calificados."
             },
             DoradoClaro
         )
@@ -827,7 +871,9 @@ private fun Calificaciones(vm: AcademicoViewModel) {
             VerdeMenta
         )
 
-        Campo(observacion, "Observación general") { observacion = it }
+        Campo(observacion, "Observación general") {
+            observacion = it
+        }
 
         Boton(
             "Registrar calificación",
@@ -837,7 +883,11 @@ private fun Calificaciones(vm: AcademicoViewModel) {
                     }
         ) {
             matriculaId?.let {
-                vm.registrarCalificacion(it, seleccionados.toMap(), observacion)
+                vm.registrarCalificacion(
+                    it,
+                    seleccionados.toMap(),
+                    observacion
+                )
             }
         }
     }
@@ -858,13 +908,18 @@ private fun Calificaciones(vm: AcademicoViewModel) {
 
         Tarjeta {
             Text(
-                matricula?.let { vm.obtenerNombreEstudiante(it.estudianteId) }
-                    ?: "Matrícula #${nota.matriculaId}",
+                matricula?.let {
+                    vm.obtenerNombreEstudiante(it.estudianteId)
+                } ?: "Matrícula #${nota.matriculaId}",
                 fontWeight = FontWeight.Bold
             )
 
             nota.nota?.let {
-                TarjetaRendimiento(it, "Calificación", mostrarMensaje = false)
+                TarjetaRendimiento(
+                    it,
+                    "Calificación",
+                    mostrarMensaje = false
+                )
             } ?: Text("Nota no disponible")
 
             Text("Puntaje: ${nota.puntajeObtenido ?: 0} pts")
@@ -893,7 +948,11 @@ private fun SelectorCurso(vm: AcademicoViewModel) {
             curso.nombre
         }
 
-        Opcion(nombre, vm.cursoSeleccionado?.id == curso.id, !vm.cargando) {
+        Opcion(
+            nombre,
+            vm.cursoSeleccionado?.id == curso.id,
+            !vm.cargando
+        ) {
             vm.seleccionarCurso(curso)
         }
     }
@@ -907,7 +966,10 @@ private fun EstadoPendiente() {
     ) {
         Text(
             "⏳ Pendiente de sincronización",
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(
+                horizontal = 10.dp,
+                vertical = 6.dp
+            ),
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = TextoPrincipal
@@ -931,10 +993,19 @@ private fun EtiquetaPuntaje(puntaje: Int, color: Color) {
 }
 
 @Composable
-private fun Encabezado(titulo: String, descripcion: String, color: Color) {
+private fun Encabezado(
+    titulo: String,
+    descripcion: String,
+    color: Color
+) {
     Tarjeta(color) {
         Titulo(titulo)
-        Text(descripcion, fontSize = 13.sp, color = TextoSecundario)
+
+        Text(
+            descripcion,
+            fontSize = 13.sp,
+            color = TextoSecundario
+        )
     }
 }
 
@@ -949,7 +1020,10 @@ private fun Titulo(texto: String) {
 }
 
 @Composable
-private fun Aviso(texto: String, color: Color = AzulClaro) {
+private fun Aviso(
+    texto: String,
+    color: Color = AzulClaro
+) {
     Tarjeta(color) {
         Text(texto, fontSize = 14.sp)
     }
@@ -1070,7 +1144,10 @@ private fun Quitar(
     habilitado: Boolean,
     onClick: () -> Unit
 ) {
-    TextButton(onClick = onClick, enabled = habilitado) {
+    TextButton(
+        onClick = onClick,
+        enabled = habilitado
+    ) {
         Text(texto, color = RojoSuave)
     }
 }
@@ -1088,8 +1165,16 @@ private fun Opcion(
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(seleccionado, onClick, enabled = habilitado)
-            Text(texto, Modifier.weight(1f).padding(end = 12.dp))
+            RadioButton(
+                seleccionado,
+                onClick,
+                enabled = habilitado
+            )
+
+            Text(
+                texto,
+                Modifier.weight(1f).padding(end = 12.dp)
+            )
         }
     }
 }

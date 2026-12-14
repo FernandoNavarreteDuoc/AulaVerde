@@ -2,6 +2,8 @@ package com.example.aulaverde.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -27,13 +29,29 @@ fun AulaVerdeTopBar(
     cursosPendientes: Int = 0,
     cursosEnRevision: Int = 0,
     rubricasPendientes: Int = 0,
-    rubricasEnRevision: Int = 0
+    rubricasEnRevision: Int = 0,
+    matriculasPendientes: Int = 0,
+    matriculasEnRevision: Int = 0
 ) {
     var mostrarEstado by remember { mutableStateOf(false) }
 
-    val totalPendientes = cursosPendientes + rubricasPendientes
-    val totalEnRevision = cursosEnRevision + rubricasEnRevision
-    val mostrarIndicador = !isConnected || totalPendientes > 0 || totalEnRevision > 0
+    val pendientes = listOf(
+        "Cursos" to cursosPendientes,
+        "Rúbricas" to rubricasPendientes,
+        "Matrículas" to matriculasPendientes
+    )
+
+    val revision = listOf(
+        "Cursos" to cursosEnRevision,
+        "Rúbricas" to rubricasEnRevision,
+        "Matrículas" to matriculasEnRevision
+    )
+
+    val totalPendientes = pendientes.sumOf { it.second }
+    val totalEnRevision = revision.sumOf { it.second }
+
+    val mostrarIndicador = !isConnected ||
+            totalPendientes > 0 || totalEnRevision > 0
 
     val colorEstado = when {
         totalEnRevision > 0 -> Color(0xFFFFB74D)
@@ -57,11 +75,14 @@ fun AulaVerdeTopBar(
                     Box(
                         modifier = Modifier
                             .size(38.dp)
-                            .background(VerdeEsmeralda, RoundedCornerShape(12.dp)),
+                            .background(
+                                VerdeEsmeralda,
+                                RoundedCornerShape(12.dp)
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.School,
+                            Icons.Default.School,
                             contentDescription = "AulaVerde",
                             tint = DoradoSuave,
                             modifier = Modifier.size(25.dp)
@@ -70,7 +91,7 @@ fun AulaVerdeTopBar(
 
                     Column {
                         Text(
-                            text = "AulaVerde",
+                            "AulaVerde",
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
                             color = Blanco,
@@ -79,7 +100,7 @@ fun AulaVerdeTopBar(
                         )
 
                         Text(
-                            text = rolUsuario.ifBlank { "Formación académica" },
+                            rolUsuario.ifBlank { "Formación académica" },
                             fontSize = 11.sp,
                             color = VerdeMenta,
                             maxLines = 1,
@@ -99,11 +120,9 @@ fun AulaVerdeTopBar(
                                         contentColor = VerdeInstitucional
                                     ) {
                                         Text(
-                                            text = if (totalPendientes > 99) {
+                                            if (totalPendientes > 99)
                                                 "99+"
-                                            } else {
-                                                totalPendientes.toString()
-                                            },
+                                            else totalPendientes.toString(),
                                             fontSize = 10.sp
                                         )
                                     }
@@ -111,8 +130,8 @@ fun AulaVerdeTopBar(
                             }
                         ) {
                             Icon(
-                                imageVector = iconoEstado,
-                                contentDescription = "Estado de conexión y sincronización",
+                                iconoEstado,
+                                contentDescription = "Estado de sincronización",
                                 tint = colorEstado,
                                 modifier = Modifier.size(24.dp)
                             )
@@ -122,7 +141,7 @@ fun AulaVerdeTopBar(
 
                 IconButton(onClick = onPerfilClick) {
                     Icon(
-                        imageVector = Icons.Default.AccountCircle,
+                        Icons.Default.AccountCircle,
                         contentDescription = "Mi perfil",
                         tint = Blanco,
                         modifier = Modifier.size(27.dp)
@@ -131,7 +150,7 @@ fun AulaVerdeTopBar(
 
                 IconButton(onClick = onCerrarSesion) {
                     Icon(
-                        imageVector = Icons.Default.Logout,
+                        Icons.Default.Logout,
                         contentDescription = "Cerrar sesión",
                         tint = DoradoSuave,
                         modifier = Modifier.size(24.dp)
@@ -146,21 +165,19 @@ fun AulaVerdeTopBar(
         )
 
         Box(
-            modifier = Modifier
+            Modifier
                 .fillMaxWidth()
                 .height(3.dp)
                 .background(DoradoSuave)
         )
     }
 
-    // Diálogo de conexión y sincronización
-
     if (mostrarEstado) {
         AlertDialog(
             onDismissRequest = { mostrarEstado = false },
             icon = {
                 Icon(
-                    imageVector = iconoEstado,
+                    iconoEstado,
                     contentDescription = null,
                     tint = VerdeInstitucional,
                     modifier = Modifier.size(32.dp)
@@ -168,54 +185,48 @@ fun AulaVerdeTopBar(
             },
             title = {
                 Text(
-                    text = "Estado de AulaVerde",
+                    "Estado de AulaVerde",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                     ItemEstado(
-                        icono = if (isConnected) {
+                        icono = if (isConnected)
                             Icons.Default.Wifi
-                        } else {
-                            Icons.Default.WifiOff
-                        },
-                        color = if (isConnected) {
+                        else Icons.Default.WifiOff,
+
+                        color = if (isConnected)
                             VerdeEsmeralda
-                        } else {
-                            Color(0xFFD68910)
-                        },
-                        titulo = if (isConnected) {
+                        else Color(0xFFD68910),
+
+                        titulo = if (isConnected)
                             "Conectado a Internet"
-                        } else {
-                            "Sin conexión a Internet"
-                        },
-                        descripcion = if (isConnected) {
+                        else "Sin conexión a Internet",
+
+                        descripcion = if (isConnected)
                             "El dispositivo tiene acceso a Internet."
-                        } else {
-                            "Puedes utilizar las funciones disponibles sin conexión."
-                        }
+                        else "Puedes utilizar las funciones disponibles sin conexión."
                     )
 
                     HorizontalDivider()
 
                     ItemEstado(
-                        icono = if (totalPendientes == 0) {
+                        icono = if (totalPendientes == 0)
                             Icons.Default.CheckCircle
-                        } else {
-                            Icons.Default.Sync
-                        },
-                        color = if (totalPendientes == 0) {
+                        else Icons.Default.Sync,
+
+                        color = if (totalPendientes == 0)
                             VerdeEsmeralda
-                        } else {
-                            Color(0xFF1565C0)
-                        },
-                        titulo = if (totalPendientes == 0) {
+                        else Color(0xFF1565C0),
+
+                        titulo = if (totalPendientes == 0)
                             "Sin cambios pendientes"
-                        } else {
-                            "Cambios pendientes: $totalPendientes"
-                        },
+                        else "Cambios pendientes: $totalPendientes",
+
                         descripcion = when {
                             totalPendientes == 0 ->
                                 "No hay cambios locales pendientes de envío."
@@ -224,7 +235,7 @@ fun AulaVerdeTopBar(
                                 "Hay operaciones pendientes de confirmación."
 
                             !isConnected ->
-                                "Se sincronizarán al recuperar Internet."
+                                "Los cambios aptos para envío se sincronizarán al recuperar Internet."
 
                             else ->
                                 "Esperando sincronización con el servidor."
@@ -232,19 +243,10 @@ fun AulaVerdeTopBar(
                     )
 
                     if (totalPendientes > 0) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    VerdeMenta.copy(alpha = 0.25f),
-                                    RoundedCornerShape(12.dp)
-                                )
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ContadorEstado("Cursos", cursosPendientes)
-                            ContadorEstado("Rúbricas", rubricasPendientes)
-                        }
+                        DesgloseEstado(
+                            datos = pendientes,
+                            color = VerdeMenta.copy(alpha = 0.25f)
+                        )
                     }
 
                     if (totalEnRevision > 0) {
@@ -254,23 +256,20 @@ fun AulaVerdeTopBar(
                             icono = Icons.Default.Warning,
                             color = Color(0xFFD68910),
                             titulo = "Pendientes de confirmación: $totalEnRevision",
-                            descripcion = "El envío está en curso o su resultado todavía no ha sido confirmado por el servidor."
+                            descripcion = "Estas operaciones forman parte de los cambios pendientes y su resultado aún no está confirmado."
                         )
 
-                        Column(
-                            modifier = Modifier.padding(start = 36.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            ContadorEstado("Cursos", cursosEnRevision)
-                            ContadorEstado("Rúbricas", rubricasEnRevision)
-                        }
+                        DesgloseEstado(
+                            datos = revision,
+                            color = Color(0xFFFFF3E0)
+                        )
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { mostrarEstado = false }) {
                     Text(
-                        text = "Entendido",
+                        "Entendido",
                         color = VerdeInstitucional,
                         fontWeight = FontWeight.Bold
                     )
@@ -280,7 +279,7 @@ fun AulaVerdeTopBar(
     }
 }
 
-// Componentes reutilizables de estado
+// Componentes reutilizables
 
 @Composable
 private fun ItemEstado(
@@ -294,46 +293,57 @@ private fun ItemEstado(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(
-            imageVector = icono,
+            icono,
             contentDescription = null,
             tint = color
         )
 
         Column {
-            Text(
-                text = titulo,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                text = descripcion,
-                fontSize = 13.sp
-            )
+            Text(titulo, fontWeight = FontWeight.Bold)
+            Text(descripcion, fontSize = 13.sp)
         }
     }
 }
 
 @Composable
-private fun ContadorEstado(titulo: String, cantidad: Int) {
+private fun DesgloseEstado(
+    datos: List<Pair<String, Int>>,
+    color: Color
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(color, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        datos.forEach { (titulo, cantidad) ->
+            ContadorEstado(titulo, cantidad)
+        }
+    }
+}
+
+@Composable
+private fun ContadorEstado(
+    titulo: String,
+    cantidad: Int
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = titulo,
-            fontSize = 13.sp
-        )
+        Text(titulo, fontSize = 13.sp)
 
         Text(
-            text = cantidad.toString(),
+            cantidad.toString(),
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp
         )
     }
 }
 
-// Barra de navegación inferior
+// Barra inferior
 
 @Composable
 fun AulaVerdeBottomBar(
@@ -347,7 +357,10 @@ fun AulaVerdeBottomBar(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = Blanco,
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        shape = RoundedCornerShape(
+            topStart = 22.dp,
+            topEnd = 22.dp
+        ),
         shadowElevation = 8.dp
     ) {
         NavigationBar(
@@ -355,31 +368,31 @@ fun AulaVerdeBottomBar(
             tonalElevation = 0.dp
         ) {
             ItemNavegacion(
-                seleccionado = pantallaActual == "home",
-                icono = Icons.Default.Home,
-                titulo = "Inicio",
-                onClick = onInicioClick
+                pantallaActual == "home",
+                Icons.Default.Home,
+                "Inicio",
+                onInicioClick
             )
 
             ItemNavegacion(
-                seleccionado = pantallaActual == "academico",
-                icono = Icons.Default.School,
-                titulo = if (esDocenteOInstructor) "Académico" else "Mis notas",
-                onClick = onAcademicoClick
+                pantallaActual == "academico",
+                Icons.Default.School,
+                if (esDocenteOInstructor) "Académico" else "Mis notas",
+                onAcademicoClick
             )
 
             ItemNavegacion(
-                seleccionado = pantallaActual == "documentos",
-                icono = Icons.Default.FolderOpen,
-                titulo = "Documentos",
-                onClick = onDocumentosClick
+                pantallaActual == "documentos",
+                Icons.Default.FolderOpen,
+                "Documentos",
+                onDocumentosClick
             )
 
             ItemNavegacion(
-                seleccionado = pantallaActual in listOf("perfil", "editarPerfil"),
-                icono = Icons.Default.Person,
-                titulo = "Perfil",
-                onClick = onPerfilClick
+                pantallaActual in listOf("perfil", "editarPerfil"),
+                Icons.Default.Person,
+                "Perfil",
+                onPerfilClick
             )
         }
     }
@@ -397,20 +410,18 @@ private fun RowScope.ItemNavegacion(
         onClick = onClick,
         icon = {
             Icon(
-                imageVector = icono,
+                icono,
                 contentDescription = titulo,
                 modifier = Modifier.size(25.dp)
             )
         },
         label = {
             Text(
-                text = titulo,
+                titulo,
                 fontSize = 11.sp,
-                fontWeight = if (seleccionado) {
+                fontWeight = if (seleccionado)
                     FontWeight.Bold
-                } else {
-                    FontWeight.Medium
-                },
+                else FontWeight.Medium,
                 maxLines = 1
             )
         },

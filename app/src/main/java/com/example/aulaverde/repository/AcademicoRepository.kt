@@ -19,15 +19,35 @@ class ApiAcademicoRepository(context: Context) {
     private val appContext = context.applicationContext
     private val api = RetrofitClient.apiService
     private val database = AulaVerdeDatabase.obtenerInstancia(context)
+
     private val cursoDao = database.cursoDao()
     private val rubricaDao = database.rubricaDao()
+    private val matriculaDao = database.matriculaDao()
+
+    private val estudiantesRepo = EstudianteRepository(context)
+    private val matriculasRepo = MatriculaRepository(context)
 
     private fun programarSync(cuentaId: Int) =
         SyncManager.programarSincronizacion(appContext, cuentaId)
 
-    // ========================================
-    // CONVERSIONES DE CURSOS
-    // ========================================
+    // ==================== ESTUDIANTES ====================
+
+    suspend fun listarEstudiantes(token: String) =
+        api.listarEstudiantes("Bearer $token")
+
+    suspend fun listarEstudiantes(token: String, cuentaId: Int) =
+        estudiantesRepo.listarRemotos(token, cuentaId)
+
+    suspend fun obtenerEstudiantesLocales(cuentaId: Int) =
+        estudiantesRepo.obtenerLocales(cuentaId)
+
+    fun observarEstudiantesLocales(cuentaId: Int) =
+        estudiantesRepo.observarLocales(cuentaId)
+
+    suspend fun buscarEstudianteLocal(cuentaId: Int, id: Int) =
+        estudiantesRepo.buscarLocal(cuentaId, id)
+
+    // ==================== CONVERSIONES DE CURSOS ====================
 
     private fun convertirAEntity(
         curso: CursoDTO,
@@ -59,22 +79,31 @@ class ApiAcademicoRepository(context: Context) {
         if (id < 0) cursoDao.buscarPorIdLocal(-id, cuentaId)
         else cursoDao.buscarPorIdRemoto(id, cuentaId)
 
-    // ========================================
-    // ALMACENAMIENTO LOCAL DE CURSOS
-    // ========================================
+    // ==================== CACHÉ DE CURSOS ====================
 
-    private suspend fun guardarCursoLocal(curso: CursoDTO, cuentaId: Int) {
+    private suspend fun guardarCursoLocal(
+        curso: CursoDTO,
+        cuentaId: Int
+    ) {
         val idRemoto = curso.id ?: return
 
         database.withTransaction {
-            val existente = cursoDao.buscarPorIdRemoto(idRemoto, cuentaId)
+            val existente = cursoDao.buscarPorIdRemoto(
+                idRemoto, cuentaId
+            )
 
-            if (existente == null) {
-                cursoDao.insertarCurso(convertirAEntity(curso, cuentaId))
-            } else if (existente.sincronizado) {
-                cursoDao.actualizarCurso(
-                    convertirAEntity(curso, cuentaId, existente.idLocal)
-                )
+            when {
+                existente == null ->
+                    cursoDao.insertarCurso(
+                        convertirAEntity(curso, cuentaId)
+                    )
+
+                existente.sincronizado ->
+                    cursoDao.actualizarCurso(
+                        convertirAEntity(
+                            curso, cuentaId, existente.idLocal
+                        )
+                    )
             }
         }
     }
@@ -87,15 +116,36 @@ class ApiAcademicoRepository(context: Context) {
             val idsRemotos = cursos.mapNotNull { it.id }.toSet()
 
             cursoDao.listarCursos(cuentaId)
-                .filter { it.sincronizado && it.idRemoto !in idsRemotos }
-                .forEach { cursoDao.eliminarCurso(it.idLocal, cuentaId) }
+                .filter {
+                    it.sincronizado && it.idRemoto !in idsRemotos
+                }
+                .forEach { curso ->
+
+                    val matriculas = matriculaDao
+                        .listarMatriculasPorCurso(
+                            cuentaId, curso.idLocal
+                        )
+
+                    if (matriculas.isEmpty()) {
+                        cursoDao.eliminarCurso(
+                            curso.idLocal, cuentaId
+                        )
+                    } else {
+                        cursoDao.actualizarCurso(
+                            curso.copy(activo = false)
+                        )
+                    }
+                }
 
             cursos.forEach { guardarCursoLocal(it, cuentaId) }
         }
     }
 
+    // ==================== CONSULTAS LOCALES DE CURSOS ====================
+
     suspend fun obtenerCursosLocales(cuentaId: Int) =
-        cursoDao.listarCursosActivos(cuentaId).map { convertirADTO(it) }
+        cursoDao.listarCursosActivos(cuentaId)
+            .map { convertirADTO(it) }
 
     fun observarCursosLocales(cuentaId: Int) =
         cursoDao.observarCursosActivos(cuentaId).map { cursos ->
@@ -110,34 +160,38 @@ class ApiAcademicoRepository(context: Context) {
 
     fun observarCursosEnRevision(cuentaId: Int) =
         cursoDao.observarCursos(cuentaId).map { cursos ->
-            cursos.count { it.operacionPendiente == "REVISAR_CREACION" }
+            cursos.count {
+                it.operacionPendiente == "REVISAR_CREACION"
+            }
         }
 
-    suspend fun cursoTieneCambiosPendientes(cuentaId: Int, id: Int) =
-        buscarCursoEntity(cuentaId, id)?.sincronizado == false
+    suspend fun cursoTieneCambiosPendientes(
+        cuentaId: Int,
+        id: Int
+    ) = buscarCursoEntity(cuentaId, id)?.sincronizado == false
 
-    // ========================================
-    // OPERACIONES OFFLINE DE CURSOS
-    // ========================================
+    // ==================== CURSOS OFFLINE ====================
 
-    suspend fun crearCursoLocal(cuentaId: Int, curso: CursoDTO): CursoDTO {
+    suspend fun crearCursoLocal(
+        cuentaId: Int,
+        curso: CursoDTO
+    ): CursoDTO {
+
         require(curso.nombre.isNotBlank()) {
             "El nombre del curso es obligatorio"
         }
 
         val nuevo = CursoEntity(
-            idRemoto = null,
             nombre = curso.nombre.trim(),
             descripcion = curso.descripcion?.trim(),
             fechaCreacion = LocalDate.now().toString(),
             activo = true,
             usuarioId = cuentaId,
-            cuentaId = cuentaId,
-            sincronizado = false,
-            operacionPendiente = "CREAR"
+            cuentaId = cuentaId
         )
 
         val idLocal = cursoDao.insertarCurso(nuevo).toInt()
+
         programarSync(cuentaId)
 
         return convertirADTO(nuevo.copy(idLocal = idLocal))
@@ -149,16 +203,18 @@ class ApiAcademicoRepository(context: Context) {
         nombre: String,
         descripcion: String?
     ): CursoDTO {
+
         require(nombre.isNotBlank()) {
             "El nombre del curso es obligatorio"
         }
 
         val resultado = database.withTransaction {
+
             val curso = buscarCursoEntity(cuentaId, id)
                 ?: error("No se encontró el curso local")
 
             check(curso.operacionPendiente != "REVISAR_CREACION") {
-                "La creación está pendiente de confirmación. No se puede editar todavía."
+                "La creación está pendiente de confirmación"
             }
 
             check(curso.activo != false) {
@@ -172,8 +228,9 @@ class ApiAcademicoRepository(context: Context) {
                 descripcion = descripcion?.trim()
             )
 
-            val actualizado = cursoDao.buscarPorIdLocal(curso.idLocal, cuentaId)
-                ?: error("No se pudo actualizar el curso")
+            val actualizado = cursoDao.buscarPorIdLocal(
+                curso.idLocal, cuentaId
+            ) ?: error("No se pudo actualizar el curso")
 
             convertirADTO(actualizado)
         }
@@ -182,28 +239,49 @@ class ApiAcademicoRepository(context: Context) {
         return resultado
     }
 
+    private suspend fun comprobarMatriculasCurso(
+        cuentaId: Int,
+        cursoIdLocal: Int
+    ) {
+        val matriculas = matriculaDao.listarMatriculasPorCurso(
+            cuentaId, cursoIdLocal
+        )
+
+        check(matriculas.none {
+            it.activo != false || !it.sincronizado
+        }) {
+            "El curso tiene matrículas activas o pendientes de sincronización"
+        }
+    }
+
     suspend fun eliminarCursoLocal(cuentaId: Int, id: Int) {
+
         database.withTransaction {
+
             val curso = buscarCursoEntity(cuentaId, id)
                 ?: error("No se encontró el curso local")
 
             check(curso.operacionPendiente != "REVISAR_CREACION") {
-                "La creación está pendiente de confirmación. No se puede eliminar todavía."
+                "La creación está pendiente de confirmación"
             }
 
+            comprobarMatriculasCurso(cuentaId, curso.idLocal)
+
             if (curso.idRemoto == null) {
-                cursoDao.eliminarCursoNoSincronizado(curso.idLocal, cuentaId)
+                cursoDao.eliminarCursoNoSincronizado(
+                    curso.idLocal, cuentaId
+                )
             } else {
-                cursoDao.desactivarCursoPendiente(curso.idLocal, cuentaId)
+                cursoDao.desactivarCursoPendiente(
+                    curso.idLocal, cuentaId
+                )
             }
         }
 
         programarSync(cuentaId)
     }
 
-    // ========================================
-    // CONSULTA DE CURSOS
-    // ========================================
+    // ==================== CONSULTAS REMOTAS DE CURSOS ====================
 
     private suspend fun consultarCursos(
         cuentaId: Int,
@@ -216,43 +294,47 @@ class ApiAcademicoRepository(context: Context) {
             throw e
         } catch (e: IOException) {
             val locales = obtenerCursosLocales(cuentaId)
+
             if (locales.isEmpty()) throw e
+
             return Response.success(locales)
         }
 
         if (respuesta.isSuccessful) {
             respuesta.body()?.let {
                 guardarCursosLocales(it, cuentaId)
-                return Response.success(obtenerCursosLocales(cuentaId))
+
+                return Response.success(
+                    obtenerCursosLocales(cuentaId)
+                )
             }
         } else if (respuesta.code() in 500..599) {
+
             val locales = obtenerCursosLocales(cuentaId)
-            if (locales.isNotEmpty()) return Response.success(locales)
+
+            if (locales.isNotEmpty()) {
+                return Response.success(locales)
+            }
         }
 
         return respuesta
     }
 
-    // ========================================
-    // ESTUDIANTES
-    // ========================================
+    suspend fun listarCursosPorUsuario(
+        token: String,
+        usuarioId: Int
+    ) = consultarCursos(usuarioId) {
+        api.listarCursosPorUsuario("Bearer $token", usuarioId)
+    }
 
-    suspend fun listarEstudiantes(token: String) =
-        api.listarEstudiantes("Bearer $token")
-
-    // ========================================
-    // CURSOS REMOTOS
-    // ========================================
-
-    suspend fun listarCursosPorUsuario(token: String, usuarioId: Int) =
-        consultarCursos(usuarioId) {
-            api.listarCursosPorUsuario("Bearer $token", usuarioId)
-        }
-
-    suspend fun listarCursosPorEstudiante(token: String, estudianteId: Int) =
-        consultarCursos(estudianteId) {
-            api.listarCursosPorEstudiante("Bearer $token", estudianteId)
-        }
+    suspend fun listarCursosPorEstudiante(
+        token: String,
+        estudianteId: Int
+    ) = consultarCursos(estudianteId) {
+        api.listarCursosPorEstudiante(
+            "Bearer $token", estudianteId
+        )
+    }
 
     suspend fun buscarCurso(token: String, id: Int) =
         api.buscarCurso("Bearer $token", id)
@@ -262,12 +344,17 @@ class ApiAcademicoRepository(context: Context) {
         usuarioId: Int,
         curso: CursoDTO
     ): Response<CursoDTO> {
+
         val respuesta = api.crearCurso(
-            "Bearer $token", usuarioId, curso.copy(id = null)
+            "Bearer $token",
+            usuarioId,
+            curso.copy(id = null)
         )
 
         if (respuesta.isSuccessful) {
-            respuesta.body()?.let { guardarCursoLocal(it, usuarioId) }
+            respuesta.body()?.let {
+                guardarCursoLocal(it, usuarioId)
+            }
         }
 
         return respuesta
@@ -279,12 +366,17 @@ class ApiAcademicoRepository(context: Context) {
         curso: CursoDTO,
         cuentaId: Int? = null
     ): Response<CursoDTO> {
+
         require(id > 0)
 
-        val respuesta = api.actualizarCurso("Bearer $token", id, curso)
+        val respuesta = api.actualizarCurso(
+            "Bearer $token", id, curso
+        )
 
         if (respuesta.isSuccessful && cuentaId != null) {
-            respuesta.body()?.let { guardarCursoLocal(it, cuentaId) }
+            respuesta.body()?.let {
+                guardarCursoLocal(it, cuentaId)
+            }
         }
 
         return respuesta
@@ -298,13 +390,26 @@ class ApiAcademicoRepository(context: Context) {
         id: Int,
         cuentaId: Int? = null
     ): Response<*> {
+
         require(id > 0)
+
+        if (cuentaId != null) {
+            database.withTransaction {
+                cursoDao.buscarPorIdRemoto(id, cuentaId)?.let {
+                    comprobarMatriculasCurso(cuentaId, it.idLocal)
+                }
+            }
+        }
 
         val respuesta = api.desactivarCurso("Bearer $token", id)
 
         if (respuesta.isSuccessful && cuentaId != null) {
+
             database.withTransaction {
-                val curso = cursoDao.buscarPorIdRemoto(id, cuentaId)
+
+                val curso = cursoDao.buscarPorIdRemoto(
+                    id, cuentaId
+                )
 
                 if (curso != null && curso.sincronizado) {
                     cursoDao.actualizarCurso(
@@ -321,18 +426,71 @@ class ApiAcademicoRepository(context: Context) {
         return respuesta
     }
 
-    // ========================================
-    // MATRÍCULAS
-    // ========================================
+    // ==================== MATRÍCULAS OFFLINE ====================
 
-    suspend fun listarMatriculasPorCurso(token: String, cursoId: Int) =
-        api.listarMatriculasPorCurso("Bearer $token", cursoId)
+    suspend fun obtenerMatriculasLocales(
+        cuentaId: Int,
+        cursoId: Int
+    ) = matriculasRepo.obtenerLocales(cuentaId, cursoId)
 
-    suspend fun listarMatriculasPorEstudiante(token: String, estudianteId: Int) =
-        api.listarMatriculasPorEstudiante("Bearer $token", estudianteId)
+    fun observarMatriculasLocales(cuentaId: Int) =
+        matriculasRepo.observarLocales(cuentaId)
 
-    suspend fun crearMatricula(token: String, matricula: MatriculaDTO) =
-        api.crearMatricula("Bearer $token", matricula)
+    fun observarMatriculasPendientes(cuentaId: Int) =
+        matriculasRepo.observarPendientes(cuentaId)
+
+    fun observarMatriculasEnRevision(cuentaId: Int) =
+        matriculasRepo.observarEnRevision(cuentaId)
+
+    suspend fun obtenerMatriculasPendientes(cuentaId: Int) =
+        matriculasRepo.obtenerPendientes(cuentaId)
+
+    suspend fun matriculaTieneCambiosPendientes(
+        cuentaId: Int,
+        id: Int
+    ) = matriculasRepo.tieneCambiosPendientes(cuentaId, id)
+
+    suspend fun crearMatriculaLocal(
+        cuentaId: Int,
+        cursoId: Int,
+        estudianteId: Int
+    ) = matriculasRepo.crearLocal(
+        cuentaId, cursoId, estudianteId
+    )
+
+    suspend fun desactivarMatriculaLocal(
+        cuentaId: Int,
+        id: Int
+    ) = matriculasRepo.desactivarLocal(cuentaId, id)
+
+    // ==================== MATRÍCULAS REMOTAS ====================
+
+    suspend fun listarMatriculasPorCurso(
+        token: String,
+        cursoId: Int
+    ) = api.listarMatriculasPorCurso(
+        "Bearer $token", cursoId
+    )
+
+    suspend fun listarMatriculasPorCurso(
+        token: String,
+        cuentaId: Int,
+        cursoId: Int
+    ) = matriculasRepo.listarRemotas(
+        token, cuentaId, cursoId
+    )
+
+    suspend fun listarMatriculasPorEstudiante(
+        token: String,
+        estudianteId: Int
+    ) = api.listarMatriculasPorEstudiante(
+        "Bearer $token", estudianteId
+    )
+
+    suspend fun crearMatricula(
+        token: String,
+        matricula: MatriculaDTO
+    ) = api.crearMatricula("Bearer $token", matricula)
 
     suspend fun activarMatricula(token: String, id: Int) =
         api.activarMatricula("Bearer $token", id)
@@ -340,11 +498,12 @@ class ApiAcademicoRepository(context: Context) {
     suspend fun desactivarMatricula(token: String, id: Int) =
         api.desactivarMatricula("Bearer $token", id)
 
-    // ========================================
-    // CONVERSIONES DE RÚBRICAS
-    // ========================================
+    // ==================== CONVERSIONES DE RÚBRICAS ====================
 
-    private fun convertirRubricaADTO(completa: RubricaCompleta): RubricaDTO {
+    private fun convertirRubricaADTO(
+        completa: RubricaCompleta
+    ): RubricaDTO {
+
         val rubrica = completa.rubrica
 
         return RubricaDTO(
@@ -358,6 +517,7 @@ class ApiAcademicoRepository(context: Context) {
             criterios = completa.criterios
                 .sortedBy { it.criterio.orden }
                 .map { item ->
+
                     val criterio = item.criterio
 
                     CriterioDTO(
@@ -366,15 +526,19 @@ class ApiAcademicoRepository(context: Context) {
                         descripcion = criterio.descripcion,
                         puntajeMaximo = criterio.puntajeMaximo,
                         orden = criterio.orden,
-                        niveles = item.niveles.sortedBy { it.orden }.map { nivel ->
-                            NivelDesempenoDTO(
-                                id = nivel.idRemoto ?: -nivel.idLocal,
-                                nombre = nivel.nombre,
-                                descripcion = nivel.descripcion,
-                                puntaje = nivel.puntaje,
-                                orden = nivel.orden
-                            )
-                        }
+                        niveles = item.niveles
+                            .sortedBy { it.orden }
+                            .map { nivel ->
+
+                                NivelDesempenoDTO(
+                                    id = nivel.idRemoto
+                                        ?: -nivel.idLocal,
+                                    nombre = nivel.nombre,
+                                    descripcion = nivel.descripcion,
+                                    puntaje = nivel.puntaje,
+                                    orden = nivel.orden
+                                )
+                            }
                     )
                 }
         )
@@ -386,6 +550,7 @@ class ApiAcademicoRepository(context: Context) {
         idLocal: Int = 0,
         sincronizado: Boolean = true
     ) = RubricaCompleta(
+
         rubrica = RubricaEntity(
             idLocal = idLocal,
             idRemoto = rubrica.id.takeIf { sincronizado },
@@ -399,8 +564,11 @@ class ApiAcademicoRepository(context: Context) {
             sincronizado = sincronizado,
             operacionPendiente = if (sincronizado) null else "CREAR"
         ),
+
         criterios = rubrica.criterios.map { criterio ->
+
             CriterioConNiveles(
+
                 criterio = CriterioEntity(
                     idRemoto = criterio.id.takeIf { sincronizado },
                     nombre = criterio.nombre,
@@ -409,7 +577,9 @@ class ApiAcademicoRepository(context: Context) {
                     orden = criterio.orden,
                     rubricaIdLocal = idLocal
                 ),
+
                 niveles = criterio.niveles.map { nivel ->
+
                     NivelDesempenoEntity(
                         idRemoto = nivel.id.takeIf { sincronizado },
                         nombre = nivel.nombre,
@@ -423,38 +593,59 @@ class ApiAcademicoRepository(context: Context) {
         }
     )
 
-    private suspend fun buscarRubricaEntity(cuentaId: Int, id: Int) =
-        if (id < 0) rubricaDao.buscarPorIdLocal(-id, cuentaId)
-        else rubricaDao.buscarPorIdRemoto(id, cuentaId)
+    private suspend fun buscarRubricaEntity(
+        cuentaId: Int,
+        id: Int
+    ) = if (id < 0) {
+        rubricaDao.buscarPorIdLocal(-id, cuentaId)
+    } else {
+        rubricaDao.buscarPorIdRemoto(id, cuentaId)
+    }
 
-    // ========================================
-    // ALMACENAMIENTO LOCAL DE RÚBRICAS
-    // ========================================
+    // ==================== CACHÉ DE RÚBRICAS ====================
 
-    private suspend fun guardarRubricaLocal(rubrica: RubricaDTO, cuentaId: Int) {
+    private suspend fun guardarRubricaLocal(
+        rubrica: RubricaDTO,
+        cuentaId: Int
+    ) {
         val idRemoto = rubrica.id ?: return
 
         database.withTransaction {
-            val existente = rubricaDao.buscarPorIdRemoto(idRemoto, cuentaId)
+
+            val existente = rubricaDao.buscarPorIdRemoto(
+                idRemoto, cuentaId
+            )
 
             if (existente == null) {
+
                 rubricaDao.insertarRubricaCompleta(
                     convertirRubricaAEntity(rubrica, cuentaId)
                 )
+
             } else if (existente.rubrica.sincronizado) {
+
                 val idLocal = existente.rubrica.idLocal
-                val completa = convertirRubricaAEntity(rubrica, cuentaId, idLocal)
+
+                val completa = convertirRubricaAEntity(
+                    rubrica, cuentaId, idLocal
+                )
 
                 rubricaDao.actualizarRubrica(completa.rubrica)
-                rubricaDao.eliminarCriteriosDeRubrica(idLocal, cuentaId)
+
+                rubricaDao.eliminarCriteriosDeRubrica(
+                    idLocal, cuentaId
+                )
 
                 completa.criterios.forEach { item ->
+
                     val criterioId = rubricaDao.insertarCriterio(
                         item.criterio.copy(rubricaIdLocal = idLocal)
                     ).toInt()
 
                     rubricaDao.insertarNiveles(
-                        item.niveles.map { it.copy(criterioIdLocal = criterioId) }
+                        item.niveles.map {
+                            it.copy(criterioIdLocal = criterioId)
+                        }
                     )
                 }
             }
@@ -466,13 +657,13 @@ class ApiAcademicoRepository(context: Context) {
         cuentaId: Int
     ) {
         database.withTransaction {
-            rubricas.forEach { guardarRubricaLocal(it, cuentaId) }
+            rubricas.forEach {
+                guardarRubricaLocal(it, cuentaId)
+            }
         }
     }
 
-    // ========================================
-    // CONSULTAS OFFLINE DE RÚBRICAS
-    // ========================================
+    // ==================== CONSULTAS LOCALES DE RÚBRICAS ====================
 
     suspend fun obtenerRubricasLocales(cuentaId: Int) =
         rubricaDao.listarRubricas(cuentaId)
@@ -498,14 +689,17 @@ class ApiAcademicoRepository(context: Context) {
         }
 
     suspend fun buscarRubricaLocal(cuentaId: Int, id: Int) =
-        buscarRubricaEntity(cuentaId, id)?.let { convertirRubricaADTO(it) }
+        buscarRubricaEntity(cuentaId, id)?.let {
+            convertirRubricaADTO(it)
+        }
 
-    suspend fun rubricaTieneCambiosPendientes(cuentaId: Int, id: Int) =
-        buscarRubricaEntity(cuentaId, id)?.rubrica?.sincronizado == false
+    suspend fun rubricaTieneCambiosPendientes(
+        cuentaId: Int,
+        id: Int
+    ) = buscarRubricaEntity(cuentaId, id)
+        ?.rubrica?.sincronizado == false
 
-    // ========================================
-    // OPERACIONES OFFLINE DE RÚBRICAS
-    // ========================================
+    // ==================== RÚBRICAS OFFLINE ====================
 
     suspend fun crearRubricaLocal(
         cuentaId: Int,
@@ -528,35 +722,45 @@ class ApiAcademicoRepository(context: Context) {
             "Revisa los criterios de la rúbrica"
         }
 
-        require(rubrica.criterios.distinctBy { it.orden }.size == rubrica.criterios.size) {
+        require(
+            rubrica.criterios.distinctBy { it.orden }.size ==
+                    rubrica.criterios.size
+        ) {
             "Los criterios deben tener órdenes diferentes"
         }
 
         require(rubrica.criterios.all {
-            it.niveles.distinctBy { nivel -> nivel.orden }.size == it.niveles.size
+            it.niveles.distinctBy { nivel -> nivel.orden }.size ==
+                    it.niveles.size
         }) {
-            "Los niveles deben tener órdenes diferentes dentro de cada criterio"
+            "Los niveles deben tener órdenes diferentes"
         }
 
         val nueva = rubrica.copy(
             id = null,
             nombre = rubrica.nombre.trim(),
             descripcion = rubrica.descripcion?.trim(),
-            puntajeTotal = rubrica.criterios.sumOf { it.puntajeMaximo },
+            puntajeTotal = rubrica.criterios.sumOf {
+                it.puntajeMaximo
+            },
             fechaCreacion = LocalDate.now().toString(),
             activo = true,
             usuarioId = cuentaId
         )
 
         val resultado = database.withTransaction {
+
             val completa = convertirRubricaAEntity(
                 nueva, cuentaId, sincronizado = false
             )
 
-            val idLocal = rubricaDao.insertarRubricaCompleta(completa).toInt()
+            val idLocal = rubricaDao.insertarRubricaCompleta(
+                completa
+            ).toInt()
 
-            val guardada = rubricaDao.buscarPorIdLocal(idLocal, cuentaId)
-                ?: error("No se pudo recuperar la rúbrica local")
+            val guardada = rubricaDao.buscarPorIdLocal(
+                idLocal, cuentaId
+            ) ?: error("No se pudo recuperar la rúbrica local")
 
             convertirRubricaADTO(guardada)
         }
@@ -565,41 +769,56 @@ class ApiAcademicoRepository(context: Context) {
         return resultado
     }
 
-    suspend fun desactivarRubricaLocal(cuentaId: Int, id: Int) {
+    suspend fun desactivarRubricaLocal(
+        cuentaId: Int,
+        id: Int
+    ) {
         database.withTransaction {
-            val rubrica = buscarRubricaEntity(cuentaId, id)?.rubrica
-                ?: error("No se encontró la rúbrica local")
+
+            val rubrica = buscarRubricaEntity(
+                cuentaId, id
+            )?.rubrica ?: error("No se encontró la rúbrica local")
 
             check(rubrica.operacionPendiente != "REVISAR_CREACION") {
                 "La creación está pendiente de confirmación"
             }
 
             if (rubrica.idRemoto == null) {
+
                 check(rubrica.operacionPendiente == "CREAR") {
                     "La rúbrica tiene una operación pendiente"
                 }
 
-                rubricaDao.eliminarRubricaNoSincronizada(rubrica.idLocal, cuentaId)
+                rubricaDao.eliminarRubricaNoSincronizada(
+                    rubrica.idLocal, cuentaId
+                )
+
             } else {
-                rubricaDao.desactivarRubricaPendiente(rubrica.idLocal, cuentaId)
+
+                rubricaDao.desactivarRubricaPendiente(
+                    rubrica.idLocal, cuentaId
+                )
             }
         }
 
         programarSync(cuentaId)
     }
 
-    // ========================================
-    // RÚBRICAS REMOTAS
-    // ========================================
+    // ==================== RÚBRICAS REMOTAS ====================
 
     suspend fun listarRubricasPorUsuario(
         token: String,
         usuarioId: Int
     ): Response<List<RubricaDTO>> {
-        val respuesta = api.listarRubricasPorUsuario("Bearer $token", usuarioId)
+
+        val respuesta = api.listarRubricasPorUsuario(
+            "Bearer $token", usuarioId
+        )
 
         if (respuesta.isSuccessful) {
-            respuesta.body()?.let { guardarRubricasLocales(it, usuarioId) }
+            respuesta.body()?.let {
+                guardarRubricasLocales(it, usuarioId)
+            }
         }
 
         return respuesta
@@ -608,11 +827,20 @@ class ApiAcademicoRepository(context: Context) {
     suspend fun buscarRubrica(token: String, id: Int) =
         api.buscarRubrica("Bearer $token", id)
 
-    suspend fun buscarRubricaPorEvaluacion(token: String, evaluacionId: Int) =
-        api.buscarRubricaPorEvaluacion("Bearer $token", evaluacionId)
+    suspend fun buscarRubricaPorEvaluacion(
+        token: String,
+        evaluacionId: Int
+    ) = api.buscarRubricaPorEvaluacion(
+        "Bearer $token", evaluacionId
+    )
 
-    suspend fun crearRubrica(token: String, usuarioId: Int, rubrica: RubricaDTO) =
-        api.crearRubrica("Bearer $token", usuarioId, rubrica)
+    suspend fun crearRubrica(
+        token: String,
+        usuarioId: Int,
+        rubrica: RubricaDTO
+    ) = api.crearRubrica(
+        "Bearer $token", usuarioId, rubrica
+    )
 
     suspend fun activarRubrica(token: String, id: Int) =
         api.activarRubrica("Bearer $token", id)
@@ -620,21 +848,30 @@ class ApiAcademicoRepository(context: Context) {
     suspend fun desactivarRubrica(token: String, id: Int) =
         api.desactivarRubrica("Bearer $token", id)
 
-    // ========================================
-    // EVALUACIONES
-    // ========================================
+    // ==================== EVALUACIONES ====================
 
-    suspend fun listarEvaluacionesPorCurso(token: String, cursoId: Int) =
-        api.listarEvaluacionesPorCurso("Bearer $token", cursoId)
+    suspend fun listarEvaluacionesPorCurso(
+        token: String,
+        cursoId: Int
+    ) = api.listarEvaluacionesPorCurso(
+        "Bearer $token", cursoId
+    )
 
     suspend fun buscarEvaluacion(token: String, id: Int) =
         api.buscarEvaluacion("Bearer $token", id)
 
-    suspend fun crearEvaluacion(token: String, evaluacion: EvaluacionDTO) =
-        api.crearEvaluacion("Bearer $token", evaluacion)
+    suspend fun crearEvaluacion(
+        token: String,
+        evaluacion: EvaluacionDTO
+    ) = api.crearEvaluacion("Bearer $token", evaluacion)
 
-    suspend fun actualizarEvaluacion(token: String, id: Int, evaluacion: EvaluacionDTO) =
-        api.actualizarEvaluacion("Bearer $token", id, evaluacion)
+    suspend fun actualizarEvaluacion(
+        token: String,
+        id: Int,
+        evaluacion: EvaluacionDTO
+    ) = api.actualizarEvaluacion(
+        "Bearer $token", id, evaluacion
+    )
 
     suspend fun activarEvaluacion(token: String, id: Int) =
         api.activarEvaluacion("Bearer $token", id)
@@ -642,19 +879,27 @@ class ApiAcademicoRepository(context: Context) {
     suspend fun desactivarEvaluacion(token: String, id: Int) =
         api.desactivarEvaluacion("Bearer $token", id)
 
-    // ========================================
-    // CALIFICACIONES
-    // ========================================
+    // ==================== CALIFICACIONES ====================
 
     suspend fun buscarCalificacion(token: String, id: Int) =
         api.buscarCalificacion("Bearer $token", id)
 
-    suspend fun listarCalificacionesPorEvaluacion(token: String, evaluacionId: Int) =
-        api.listarCalificacionesPorEvaluacion("Bearer $token", evaluacionId)
+    suspend fun listarCalificacionesPorEvaluacion(
+        token: String,
+        evaluacionId: Int
+    ) = api.listarCalificacionesPorEvaluacion(
+        "Bearer $token", evaluacionId
+    )
 
-    suspend fun listarCalificacionesPorMatricula(token: String, matriculaId: Int) =
-        api.listarCalificacionesPorMatricula("Bearer $token", matriculaId)
+    suspend fun listarCalificacionesPorMatricula(
+        token: String,
+        matriculaId: Int
+    ) = api.listarCalificacionesPorMatricula(
+        "Bearer $token", matriculaId
+    )
 
-    suspend fun crearCalificacion(token: String, calificacion: CalificacionDTO) =
-        api.crearCalificacion("Bearer $token", calificacion)
+    suspend fun crearCalificacion(
+        token: String,
+        calificacion: CalificacionDTO
+    ) = api.crearCalificacion("Bearer $token", calificacion)
 }

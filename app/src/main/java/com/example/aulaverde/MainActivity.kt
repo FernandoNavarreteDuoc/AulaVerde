@@ -38,17 +38,23 @@ class MainActivity : ComponentActivity() {
 
                 val isConnected by networkViewModel.isConnected.collectAsState()
 
-                var pantallaActual by remember { mutableStateOf("bienvenida") }
+                var pantallaActual by remember {
+                    mutableStateOf("bienvenida")
+                }
 
                 val profesor = authViewModel.profesorAutenticado
                 val usuario = authViewModel.usuarioAutenticado
                 val token = authViewModel.token
 
                 val pantallasConBarras = listOf(
-                    "home", "academico", "documentos", "perfil", "editarPerfil"
+                    "home",
+                    "academico",
+                    "documentos",
+                    "perfil",
+                    "editarPerfil"
                 )
 
-                // Configuración de sesión
+                // Recuperación de sesión
 
                 LaunchedEffect(Unit) {
                     authViewModel.configurarRepository(profesorRepository)
@@ -61,18 +67,20 @@ class MainActivity : ComponentActivity() {
                     usuario?.rol?.nombre,
                     authViewModel.recuperandoSesion
                 ) {
-                    if (authViewModel.recuperandoSesion) {
+                    if (authViewModel.recuperandoSesion)
                         return@LaunchedEffect
-                    }
 
                     if (token != null && usuario != null) {
+
                         academicoViewModel.configurarSesion(token, usuario)
                         documentoViewModel.configurarSesion(token, usuario)
 
                         if (pantallaActual in listOf("login", "bienvenida")) {
                             pantallaActual = "home"
                         }
+
                     } else {
+
                         academicoViewModel.cerrarSesion()
                         documentoViewModel.cerrarSesion()
 
@@ -107,7 +115,9 @@ class MainActivity : ComponentActivity() {
                         text = { Text(mensaje) },
                         confirmButton = {
                             TextButton(
-                                onClick = { authViewModel.limpiarErrorSesion() }
+                                onClick = {
+                                    authViewModel.limpiarErrorSesion()
+                                }
                             ) {
                                 Text("Aceptar")
                             }
@@ -147,21 +157,29 @@ class MainActivity : ComponentActivity() {
                                 onCerrarSesion = { cerrarSesion() },
                                 isConnected = isConnected,
 
-                                cursosPendientes = if (esDocente) {
+                                cursosPendientes = if (esDocente)
                                     academicoViewModel.cursosPendientes
-                                } else 0,
+                                else 0,
 
-                                cursosEnRevision = if (esDocente) {
+                                cursosEnRevision = if (esDocente)
                                     academicoViewModel.cursosEnRevision
-                                } else 0,
+                                else 0,
 
-                                rubricasPendientes = if (esDocente) {
+                                rubricasPendientes = if (esDocente)
                                     academicoViewModel.rubricasPendientes
-                                } else 0,
+                                else 0,
 
-                                rubricasEnRevision = if (esDocente) {
+                                rubricasEnRevision = if (esDocente)
                                     academicoViewModel.rubricasEnRevision
-                                } else 0
+                                else 0,
+
+                                matriculasPendientes = if (esDocente)
+                                    academicoViewModel.matriculasPendientes
+                                else 0,
+
+                                matriculasEnRevision = if (esDocente)
+                                    academicoViewModel.matriculasEnRevision
+                                else 0
                             )
                         },
                         bottomBar = {
