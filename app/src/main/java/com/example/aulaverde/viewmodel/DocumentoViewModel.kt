@@ -1,23 +1,38 @@
+
 package com.example.aulaverde.viewmodel
 
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.compose.runtime.*
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.aulaverde.data.DocumentoDTO
 import com.example.aulaverde.data.UsuarioDTO
 import com.example.aulaverde.repository.DocumentoRepository
+import com.example.aulaverde.repository.DocumentoLocalRepository
 import kotlinx.coroutines.*
 import java.io.File
 
-class DocumentoViewModel : ViewModel() {
+class DocumentoViewModel(
+    application: Application
+) : AndroidViewModel(application) {
 
     private val repository = DocumentoRepository()
+
+    private val local = DocumentoLocalRepository(
+        application
+    )
 
     private var token: String? = null
     private var usuario: UsuarioDTO? = null
     private var trabajo: Job? = null
 
     var documentos by mutableStateOf<List<DocumentoDTO>>(emptyList())
+        private set
+
+    var descargados by mutableStateOf<Set<Int>>(emptySet())
         private set
 
     var cargando by mutableStateOf(false)
@@ -29,7 +44,7 @@ class DocumentoViewModel : ViewModel() {
     var mensaje by mutableStateOf<String?>(null)
         private set
 
-    // Permisos según el rol
+    // ==================== PERMISOS ====================
 
     val puedeSubir: Boolean
         get() = usuario?.rol?.nombre in listOf(
@@ -39,43 +54,160 @@ class DocumentoViewModel : ViewModel() {
     fun puedeEliminar(documento: DocumentoDTO): Boolean =
         puedeSubir && documento.usuarioId == usuario?.id
 
-    // Configurar sesión
+    fun estaDescargado(documento: DocumentoDTO): Boolean =
+        documento.id in descargados
 
-    fun configurarSesion(token: String, usuario: UsuarioDTO) {
+    private fun tieneInternet(): Boolean {
+
+        val context = getApplication<Application>()
+
+        val manager = context.getSystemService(
+            Context.CONNECTIVITY_SERVICE
+        ) as ConnectivityManager
+
+        val red = manager.activeNetwork ?: return false
+
+        val capacidades =
+            manager.getNetworkCapabilities(red) ?: return false
+
+        return capacidades.hasCapability(
+            NetworkCapabilities.NET_CAPABILITY_INTERNET
+        ) && capacidades.hasCapability(
+            NetworkCapabilities.NET_CAPABILITY_VALIDATED
+        )
+    }
+
+    // ==================== SESIÓN ====================
+
+    fun configurarSesion(
+        token: String,
+        usuario: UsuarioDTO
+    ) {
         cerrarSesion()
+
         this.token = token
         this.usuario = usuario
+
         listarDocumentos()
     }
 
-    // Listar documentos
+    fun cerrarSesion() {
+        trabajo?.cancel()
+        trabajo = null
+        token = null
+        usuario = null
+        documentos = emptyList()
+        descargados = emptySet()
+        cargando = false
+        limpiarMensajes()
+    }
 
-    fun listarDocumentos() = ejecutar { token ->
+    // ==================== LISTADO LOCAL ====================
+
+    private suspend fun cargarLocal(usuarioId: Int) {
+
+        val resultado = withContext(Dispatchers.IO) {
+
+            val listado = local.listar(usuarioId)
+
+            listado to local.obtenerDescargados(
+                usuarioId,
+                listado
+            )
+        }
+
+        documentos = resultado.first
+        descargados = resultado.second
+    }
+
+    private suspend fun guardarLocal(
+        usuarioId: Int,
+        listado: List<DocumentoDTO>
+    ) {
+
+        val ids = withContext(Dispatchers.IO) {
+
+            local.guardarListado(usuarioId, listado)
+
+            local.obtenerDescargados(
+                usuarioId,
+                listado
+            )
+        }
+
+        documentos = listado
+        descargados = ids
+    }
+
+    // ==================== LISTAR DOCUMENTOS ====================
+
+    fun listarDocumentos() = ejecutar { token, usuarioId ->
+
+        cargarLocal(usuarioId)
+
+        if (!tieneInternet()) {
+            mensaje = "Mostrando biblioteca sin conexión"
+            return@ejecutar
+        }
 
         val respuesta = repository.listarDocumentos(token)
 
         if (respuesta.isSuccessful) {
-            documentos = respuesta.body().orEmpty()
+
+            val nuevos = respuesta.body().orEmpty()
+
+            withContext(Dispatchers.IO) {
+
+                val anteriores = local.listar(usuarioId)
+
+                anteriores.forEach { anterior ->
+
+                    val actual = nuevos.find {
+                        it.id == anterior.id
+                    }
+
+                    if (
+                        actual == null ||
+                        actual.nombre != anterior.nombre ||
+                        actual.tamano != anterior.tamano ||
+                        actual.fechaSubida != anterior.fechaSubida
+                    ) {
+                        local.eliminarDescarga(
+                            usuarioId,
+                            anterior
+                        )
+                    }
+                }
+            }
+
+            guardarLocal(usuarioId, nuevos)
+
         } else {
-            error = "Error al obtener documentos: ${respuesta.code()}"
+
+            error = "No se pudo actualizar la biblioteca: " +
+                    respuesta.code()
         }
     }
 
-    // Subir documento
+    // ==================== SUBIR DOCUMENTO ====================
 
     fun subirDocumento(
         archivo: File,
         tipoArchivo: String,
         descripcion: String
     ) {
-        val usuarioId = usuario?.id ?: return
 
         if (!puedeSubir) {
             error = "No tienes permisos para subir documentos"
             return
         }
 
-        if (!archivo.exists() || archivo.length() == 0L) {
+        if (!tieneInternet()) {
+            error = "Necesitas Internet para subir documentos"
+            return
+        }
+
+        if (!archivo.isFile || archivo.length() == 0L) {
             error = "El archivo no es válido"
             return
         }
@@ -85,7 +217,7 @@ class DocumentoViewModel : ViewModel() {
             return
         }
 
-        ejecutar { token ->
+        ejecutar { token, usuarioId ->
 
             val respuesta = repository.subirDocumento(
                 token,
@@ -96,106 +228,306 @@ class DocumentoViewModel : ViewModel() {
             )
 
             if (respuesta.isSuccessful) {
-                respuesta.body()?.let {
-                    documentos = listOf(it) + documentos
+
+                respuesta.body()?.let { nuevo ->
+
+                    guardarLocal(
+                        usuarioId,
+                        listOf(nuevo) + documentos.filter {
+                            it.id != nuevo.id
+                        }
+                    )
                 }
 
                 mensaje = "Documento subido correctamente"
+
             } else {
-                error = "Error al subir documento: ${respuesta.code()}"
+                error = "Error al subir documento: " +
+                        respuesta.code()
             }
         }
     }
 
-    // Descargar documento
+    // ==================== DESCARGA ====================
+
+    private suspend fun descargarArchivo(
+        token: String,
+        documento: DocumentoDTO,
+        destino: File
+    ) {
+
+        val respuesta = repository.descargarDocumento(
+            token,
+            documento.id
+        )
+
+        val cuerpo = respuesta.body()
+
+        if (!respuesta.isSuccessful || cuerpo == null) {
+            cuerpo?.close()
+
+            error(
+                "Error al descargar documento: " +
+                        respuesta.code()
+            )
+        }
+
+        withContext(Dispatchers.IO) {
+
+            val temporal = File(
+                destino.parentFile,
+                "${destino.name}.part"
+            )
+
+            try {
+
+                destino.parentFile?.mkdirs()
+
+                cuerpo.use { body ->
+
+                    body.byteStream().use { entrada ->
+
+                        temporal.outputStream().use { salida ->
+
+                            val buffer = ByteArray(8192)
+                            var total = 0L
+
+                            while (true) {
+
+                                ensureActive()
+
+                                val cantidad = entrada.read(buffer)
+
+                                if (cantidad == -1) break
+
+                                total += cantidad
+
+                                require(
+                                    total <= 20L * 1024 * 1024
+                                ) {
+                                    "El archivo supera los 20 MB"
+                                }
+
+                                salida.write(
+                                    buffer,
+                                    0,
+                                    cantidad
+                                )
+                            }
+                        }
+                    }
+                }
+
+                require(temporal.length() > 0) {
+                    "El archivo descargado está vacío"
+                }
+
+                require(
+                    documento.tamano <= 0 ||
+                            temporal.length() == documento.tamano
+                ) {
+                    "La descarga está incompleta"
+                }
+
+                ensureActive()
+
+                check(temporal.renameTo(destino)) {
+                    "No se pudo guardar el documento"
+                }
+
+            } finally {
+                temporal.delete()
+                cuerpo.close()
+            }
+        }
+    }
+
+    // ==================== GUARDAR OFFLINE ====================
+
+    fun guardarSinConexion(
+        documento: DocumentoDTO
+    ) = ejecutar { token, usuarioId ->
+
+        val existe = withContext(Dispatchers.IO) {
+            local.estaDescargado(usuarioId, documento)
+        }
+
+        if (existe) {
+
+            descargados = descargados + documento.id
+            mensaje = "El documento ya está disponible sin conexión"
+
+            return@ejecutar
+        }
+
+        if (!tieneInternet()) {
+            error = "Necesitas Internet para descargar el documento"
+            return@ejecutar
+        }
+
+        val destino = withContext(Dispatchers.IO) {
+            local.obtenerArchivo(usuarioId, documento)
+        }
+
+        descargarArchivo(
+            token,
+            documento,
+            destino
+        )
+
+        guardarLocal(
+            usuarioId,
+            documentos
+        )
+
+        mensaje = "Documento disponible sin conexión"
+    }
+
+    // ==================== QUITAR DESCARGA ====================
+
+    fun quitarDescarga(
+        documento: DocumentoDTO
+    ) = ejecutar { _, usuarioId ->
+
+        withContext(Dispatchers.IO) {
+            local.eliminarDescarga(
+                usuarioId,
+                documento
+            )
+        }
+
+        descargados = descargados - documento.id
+
+        mensaje = "Descarga eliminada del dispositivo"
+    }
+
+    // ==================== ABRIR DOCUMENTO ====================
 
     fun descargarDocumento(
         documento: DocumentoDTO,
         destino: File,
         onExito: (File) -> Unit
-    ) = ejecutar { token ->
+    ) = ejecutar { token, usuarioId ->
 
-        val respuesta = repository.descargarDocumento(
-            token, documento.id
-        )
+        val disponible = withContext(Dispatchers.IO) {
 
-        val cuerpo = respuesta.body()
+            local.estaDescargado(
+                usuarioId,
+                documento
+            )
+        }
 
-        if (respuesta.isSuccessful && cuerpo != null) {
+        if (disponible) {
+
+            // Copia temporal para los visores y FileProvider.
+            // La descarga persistente permanece intacta.
 
             withContext(Dispatchers.IO) {
-                cuerpo.use { body ->
-                    destino.outputStream().use { salida ->
-                        body.byteStream().use { entrada ->
-                            entrada.copyTo(salida)
-                        }
-                    }
-                }
+
+                val origen = local.obtenerArchivo(
+                    usuarioId,
+                    documento
+                )
+
+                destino.parentFile?.mkdirs()
+
+                origen.copyTo(
+                    destino,
+                    overwrite = true
+                )
             }
 
-            mensaje = "Documento descargado correctamente"
+            mensaje = "Documento abierto desde almacenamiento local"
+
             onExito(destino)
 
-        } else {
-            error = "Error al descargar documento: ${respuesta.code()}"
+            return@ejecutar
         }
+
+        if (!tieneInternet()) {
+            error = "Este documento no está descargado. " +
+                    "Conéctate a Internet para abrirlo."
+            return@ejecutar
+        }
+
+        descargarArchivo(
+            token,
+            documento,
+            destino
+        )
+
+        onExito(destino)
     }
 
-    // Eliminar documento
+    // ==================== ELIMINAR DEL SERVIDOR ====================
 
-    fun eliminarDocumento(documento: DocumentoDTO) {
+    fun eliminarDocumento(
+        documento: DocumentoDTO
+    ) {
 
         if (!puedeEliminar(documento)) {
             error = "No tienes permisos para eliminar este documento"
             return
         }
 
-        ejecutar { token ->
+        if (!tieneInternet()) {
+            error = "Necesitas Internet para eliminar el documento"
+            return
+        }
+
+        ejecutar { token, usuarioId ->
 
             val respuesta = repository.eliminarDocumento(
-                token, documento.id
+                token,
+                documento.id
             )
 
             if (respuesta.isSuccessful) {
-                documentos = documentos.filter {
-                    it.id != documento.id
+
+                withContext(Dispatchers.IO) {
+
+                    local.eliminarDocumento(
+                        usuarioId,
+                        documento
+                    )
                 }
 
+                guardarLocal(
+                    usuarioId,
+                    documentos.filter {
+                        it.id != documento.id
+                    }
+                )
+
                 mensaje = "Documento eliminado correctamente"
+
             } else {
-                error = "Error al eliminar documento: ${respuesta.code()}"
+
+                error = "Error al eliminar documento: " +
+                        respuesta.code()
             }
         }
     }
 
-    // Limpiar mensajes
+    // ==================== MENSAJES ====================
 
     fun limpiarMensajes() {
         error = null
         mensaje = null
     }
 
-    // Cerrar sesión
+    // ==================== EJECUCIÓN ====================
 
-    fun cerrarSesion() {
-        trabajo?.cancel()
-        trabajo = null
-        token = null
-        usuario = null
-        documentos = emptyList()
-        cargando = false
-        limpiarMensajes()
-    }
-
-    // Ejecutar peticiones al backend
-
-    private fun ejecutar(accion: suspend (String) -> Unit) {
+    private fun ejecutar(
+        accion: suspend (String, Int) -> Unit
+    ) {
 
         if (cargando) return
 
         val tokenActual = token
+        val usuarioId = usuario?.id
 
-        if (tokenActual == null) {
+        if (tokenActual == null || usuarioId == null) {
             error = "Debes iniciar sesión"
             return
         }
@@ -204,14 +536,24 @@ class DocumentoViewModel : ViewModel() {
         limpiarMensajes()
 
         trabajo = viewModelScope.launch {
+
             try {
-                accion(tokenActual)
+
+                accion(tokenActual, usuarioId)
+
             } catch (e: CancellationException) {
+
                 throw e
+
             } catch (e: Exception) {
+
                 error = e.message ?: "Error de conexión"
+
             } finally {
-                if (isActive) cargando = false
+
+                if (isActive) {
+                    cargando = false
+                }
             }
         }
     }
