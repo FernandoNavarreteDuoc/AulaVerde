@@ -38,6 +38,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
@@ -85,11 +91,15 @@ dependencies {
     // OCR local - Google ML Kit
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
-    // Pruebas
+    // Pruebas unitarias
     testImplementation(libs.junit)
     testImplementation("io.mockk:mockk:1.13.13")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 
+    // Entorno Android para pruebas unitarias
+    testImplementation("org.robolectric:robolectric:4.14.1")
+
+    // Pruebas instrumentadas
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
