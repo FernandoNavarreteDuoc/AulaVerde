@@ -16,6 +16,7 @@ class MatriculaSync(context: Context) {
     private val database = AulaVerdeDatabase.obtenerInstancia(context)
     private val dao = database.matriculaDao()
     private val cursoDao = database.cursoDao()
+    private val calificacionDao = database.calificacionDao()
     private val api = RetrofitClient.apiSinReintentos
     private val sessionManager = SessionManager(context)
 
@@ -119,7 +120,8 @@ class MatriculaSync(context: Context) {
 
             if (
                 actual != matricula ||
-                cursoActual?.idRemoto != cursoId ||
+                cursoActual == null ||
+                cursoActual.idRemoto != cursoId ||
                 cursoActual.activo == false
             ) {
                 false
@@ -180,8 +182,6 @@ class MatriculaSync(context: Context) {
 
             Log.w(TAG, "Creación no confirmada", e)
 
-            // No repetir automáticamente el POST.
-
             return EstadoSync.OMITIR
         }
     }
@@ -228,6 +228,23 @@ class MatriculaSync(context: Context) {
 
             if (curso.activo == false)
                 return EstadoSync.OMITIR
+
+        } else {
+
+            val calificaciones = calificacionDao.listarPorMatricula(
+                matricula.cuentaId,
+                matricula.idLocal
+            )
+
+            if (calificaciones.isNotEmpty()) {
+
+                Log.w(
+                    TAG,
+                    "No se puede desactivar una matrícula con calificaciones"
+                )
+
+                return EstadoSync.OMITIR
+            }
         }
 
         val respuesta = if (activar) {

@@ -19,6 +19,7 @@ class MatriculaRepository(context: Context) {
     private val dao = database.matriculaDao()
     private val cursoDao = database.cursoDao()
     private val estudianteDao = database.estudianteDao()
+    private val proteccion = ProteccionDependencias(context)
 
     private fun programarSync(cuentaId: Int) =
         SyncManager.programarSincronizacion(appContext, cuentaId)
@@ -44,8 +45,10 @@ class MatriculaRepository(context: Context) {
 
     // Consultas locales
 
-    suspend fun obtenerLocales(cuentaId: Int, cursoId: Int):
-            List<MatriculaDTO> {
+    suspend fun obtenerLocales(
+        cuentaId: Int,
+        cursoId: Int
+    ): List<MatriculaDTO> {
 
         val curso = buscarCurso(cuentaId, cursoId)
             ?: return emptyList()
@@ -57,20 +60,19 @@ class MatriculaRepository(context: Context) {
             }
     }
 
-    fun observarLocales(cuentaId: Int) =
-        combine(
-            dao.observarMatriculas(cuentaId),
-            cursoDao.observarCursos(cuentaId)
-        ) { matriculas, cursos ->
+    fun observarLocales(cuentaId: Int) = combine(
+        dao.observarMatriculas(cuentaId),
+        cursoDao.observarCursos(cuentaId)
+    ) { matriculas, cursos ->
 
-            val cursosPorId = cursos.associateBy { it.idLocal }
+        val cursosPorId = cursos.associateBy { it.idLocal }
 
-            matriculas.filter { it.activo != false }.mapNotNull { m ->
-                cursosPorId[m.cursoIdLocal]?.let { curso ->
-                    convertirADTO(m, curso.idRemoto ?: -curso.idLocal)
-                }
+        matriculas.filter { it.activo != false }.mapNotNull { m ->
+            cursosPorId[m.cursoIdLocal]?.let { curso ->
+                convertirADTO(m, curso.idRemoto ?: -curso.idLocal)
             }
         }
+    }
 
     fun observarPendientes(cuentaId: Int) =
         dao.contarPendientes(cuentaId)
@@ -174,6 +176,10 @@ class MatriculaRepository(context: Context) {
                 "La matrícula está pendiente de confirmación"
             }
 
+            proteccion.comprobarMatricula(
+                cuentaId, matricula.idLocal
+            )
+
             if (matricula.idRemoto == null) {
 
                 check(matricula.operacionPendiente == "CREAR")
@@ -217,9 +223,12 @@ class MatriculaRepository(context: Context) {
                     cuentaId, curso.idLocal, m.estudianteId
                 )
 
-                val porId = dao.buscarPorIdRemoto(idRemoto, cuentaId)
+                val porId = dao.buscarPorIdRemoto(
+                    idRemoto, cuentaId
+                )
 
-                if (porId != null &&
+                if (
+                    porId != null &&
                     porId.idLocal != existente?.idLocal
                 ) return@forEach
 

@@ -47,14 +47,11 @@ class MainActivity : ComponentActivity() {
                 val token = authViewModel.token
 
                 val pantallasConBarras = listOf(
-                    "home",
-                    "academico",
-                    "documentos",
-                    "perfil",
-                    "editarPerfil"
+                    "home", "academico", "documentos",
+                    "perfil", "editarPerfil"
                 )
 
-                // Recuperación de sesión
+                // ==================== SESIÓN ====================
 
                 LaunchedEffect(Unit) {
                     authViewModel.configurarRepository(profesorRepository)
@@ -90,7 +87,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Navegación
+                // ==================== NAVEGACIÓN ====================
 
                 fun navegar(pantalla: String) {
                     if (!authViewModel.guardandoPerfil) {
@@ -103,8 +100,6 @@ class MainActivity : ComponentActivity() {
                         authViewModel.cerrarSesion()
                     }
                 }
-
-                // Errores de sesión
 
                 authViewModel.errorSesion?.let { mensaje ->
                     AlertDialog(
@@ -125,7 +120,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Pantalla de carga
+                // ==================== CARGA ====================
 
                 if (
                     authViewModel.recuperandoSesion ||
@@ -144,10 +139,11 @@ class MainActivity : ComponentActivity() {
                     token != null &&
                     pantallaActual in pantallasConBarras
                 ) {
+
                     val esDocente = profesor.esDocenteOInstructor()
                     val rolEtiqueta = profesor.obtenerRolEnum().etiqueta
 
-                    // Pantallas autenticadas
+                    // ==================== PANTALLAS AUTENTICADAS ====================
 
                     Scaffold(
                         topBar = {
@@ -158,28 +154,34 @@ class MainActivity : ComponentActivity() {
                                 isConnected = isConnected,
 
                                 cursosPendientes = if (esDocente)
-                                    academicoViewModel.cursosPendientes
-                                else 0,
+                                    academicoViewModel.cursosPendientes else 0,
 
                                 cursosEnRevision = if (esDocente)
-                                    academicoViewModel.cursosEnRevision
-                                else 0,
+                                    academicoViewModel.cursosEnRevision else 0,
 
                                 rubricasPendientes = if (esDocente)
-                                    academicoViewModel.rubricasPendientes
-                                else 0,
+                                    academicoViewModel.rubricasPendientes else 0,
 
                                 rubricasEnRevision = if (esDocente)
-                                    academicoViewModel.rubricasEnRevision
-                                else 0,
+                                    academicoViewModel.rubricasEnRevision else 0,
 
                                 matriculasPendientes = if (esDocente)
-                                    academicoViewModel.matriculasPendientes
-                                else 0,
+                                    academicoViewModel.matriculasPendientes else 0,
 
                                 matriculasEnRevision = if (esDocente)
-                                    academicoViewModel.matriculasEnRevision
-                                else 0
+                                    academicoViewModel.matriculasEnRevision else 0,
+
+                                evaluacionesPendientes = if (esDocente)
+                                    academicoViewModel.evaluacionesPendientes else 0,
+
+                                evaluacionesEnRevision = if (esDocente)
+                                    academicoViewModel.evaluacionesEnRevision else 0,
+
+                                calificacionesPendientes = if (esDocente)
+                                    academicoViewModel.calificacionesPendientes else 0,
+
+                                calificacionesEnRevision = if (esDocente)
+                                    academicoViewModel.calificacionesEnRevision else 0
                             )
                         },
                         bottomBar = {
@@ -195,8 +197,7 @@ class MainActivity : ComponentActivity() {
                     ) { paddingValues ->
 
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize()
+                            modifier = Modifier.fillMaxSize()
                                 .padding(paddingValues)
                         ) {
                             when (pantallaActual) {
@@ -263,7 +264,7 @@ class MainActivity : ComponentActivity() {
 
                 } else {
 
-                    // Pantallas sin sesión
+                    // ==================== PANTALLAS SIN SESIÓN ====================
 
                     Scaffold(
                         topBar = {
@@ -280,8 +281,7 @@ class MainActivity : ComponentActivity() {
                     ) { paddingValues ->
 
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize()
+                            modifier = Modifier.fillMaxSize()
                                 .padding(paddingValues)
                         ) {
                             when (pantallaActual) {

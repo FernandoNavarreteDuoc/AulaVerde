@@ -31,20 +31,28 @@ fun AulaVerdeTopBar(
     rubricasPendientes: Int = 0,
     rubricasEnRevision: Int = 0,
     matriculasPendientes: Int = 0,
-    matriculasEnRevision: Int = 0
+    matriculasEnRevision: Int = 0,
+    evaluacionesPendientes: Int = 0,
+    evaluacionesEnRevision: Int = 0,
+    calificacionesPendientes: Int = 0,
+    calificacionesEnRevision: Int = 0
 ) {
     var mostrarEstado by remember { mutableStateOf(false) }
 
     val pendientes = listOf(
         "Cursos" to cursosPendientes,
         "Rúbricas" to rubricasPendientes,
-        "Matrículas" to matriculasPendientes
+        "Matrículas" to matriculasPendientes,
+        "Evaluaciones" to evaluacionesPendientes,
+        "Calificaciones" to calificacionesPendientes
     )
 
     val revision = listOf(
         "Cursos" to cursosEnRevision,
         "Rúbricas" to rubricasEnRevision,
-        "Matrículas" to matriculasEnRevision
+        "Matrículas" to matriculasEnRevision,
+        "Evaluaciones" to evaluacionesEnRevision,
+        "Calificaciones" to calificacionesEnRevision
     )
 
     val totalPendientes = pendientes.sumOf { it.second }
@@ -73,12 +81,8 @@ fun AulaVerdeTopBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(
-                                VerdeEsmeralda,
-                                RoundedCornerShape(12.dp)
-                            ),
+                        modifier = Modifier.size(38.dp)
+                            .background(VerdeEsmeralda, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -120,8 +124,7 @@ fun AulaVerdeTopBar(
                                         contentColor = VerdeInstitucional
                                     ) {
                                         Text(
-                                            if (totalPendientes > 99)
-                                                "99+"
+                                            if (totalPendientes > 99) "99+"
                                             else totalPendientes.toString(),
                                             fontSize = 10.sp
                                         )
@@ -165,8 +168,7 @@ fun AulaVerdeTopBar(
         )
 
         Box(
-            Modifier
-                .fillMaxWidth()
+            Modifier.fillMaxWidth()
                 .height(3.dp)
                 .background(DoradoSuave)
         )
@@ -184,10 +186,7 @@ fun AulaVerdeTopBar(
                 )
             },
             title = {
-                Text(
-                    "Estado de AulaVerde",
-                    fontWeight = FontWeight.Bold
-                )
+                Text("Estado de AulaVerde", fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(
@@ -195,38 +194,28 @@ fun AulaVerdeTopBar(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     ItemEstado(
-                        icono = if (isConnected)
-                            Icons.Default.Wifi
+                        icono = if (isConnected) Icons.Default.Wifi
                         else Icons.Default.WifiOff,
-
-                        color = if (isConnected)
-                            VerdeEsmeralda
+                        color = if (isConnected) VerdeEsmeralda
                         else Color(0xFFD68910),
-
-                        titulo = if (isConnected)
-                            "Conectado a Internet"
+                        titulo = if (isConnected) "Conectado a Internet"
                         else "Sin conexión a Internet",
-
                         descripcion = if (isConnected)
                             "El dispositivo tiene acceso a Internet."
-                        else "Puedes utilizar las funciones disponibles sin conexión."
+                        else
+                            "Puedes utilizar las funciones disponibles sin conexión."
                     )
 
                     HorizontalDivider()
 
                     ItemEstado(
                         icono = if (totalPendientes == 0)
-                            Icons.Default.CheckCircle
-                        else Icons.Default.Sync,
-
+                            Icons.Default.CheckCircle else Icons.Default.Sync,
                         color = if (totalPendientes == 0)
-                            VerdeEsmeralda
-                        else Color(0xFF1565C0),
-
+                            VerdeEsmeralda else Color(0xFF1565C0),
                         titulo = if (totalPendientes == 0)
                             "Sin cambios pendientes"
                         else "Cambios pendientes: $totalPendientes",
-
                         descripcion = when {
                             totalPendientes == 0 ->
                                 "No hay cambios locales pendientes de envío."
@@ -244,8 +233,8 @@ fun AulaVerdeTopBar(
 
                     if (totalPendientes > 0) {
                         DesgloseEstado(
-                            datos = pendientes,
-                            color = VerdeMenta.copy(alpha = 0.25f)
+                            pendientes,
+                            VerdeMenta.copy(alpha = 0.25f)
                         )
                     }
 
@@ -259,10 +248,7 @@ fun AulaVerdeTopBar(
                             descripcion = "Estas operaciones forman parte de los cambios pendientes y su resultado aún no está confirmado."
                         )
 
-                        DesgloseEstado(
-                            datos = revision,
-                            color = Color(0xFFFFF3E0)
-                        )
+                        DesgloseEstado(revision, Color(0xFFFFF3E0))
                     }
                 }
             },
@@ -279,7 +265,7 @@ fun AulaVerdeTopBar(
     }
 }
 
-// Componentes reutilizables
+// ==================== COMPONENTES DE ESTADO ====================
 
 @Composable
 private fun ItemEstado(
@@ -292,11 +278,7 @@ private fun ItemEstado(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(
-            icono,
-            contentDescription = null,
-            tint = color
-        )
+        Icon(icono, contentDescription = null, tint = color)
 
         Column {
             Text(titulo, fontWeight = FontWeight.Bold)
@@ -311,39 +293,29 @@ private fun DesgloseEstado(
     color: Color
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = Modifier.fillMaxWidth()
             .background(color, RoundedCornerShape(12.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         datos.forEach { (titulo, cantidad) ->
-            ContadorEstado(titulo, cantidad)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(titulo, fontSize = 13.sp)
+                Text(
+                    cantidad.toString(),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+            }
         }
     }
 }
 
-@Composable
-private fun ContadorEstado(
-    titulo: String,
-    cantidad: Int
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(titulo, fontSize = 13.sp)
-
-        Text(
-            cantidad.toString(),
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp
-        )
-    }
-}
-
-// Barra inferior
+// ==================== BARRA INFERIOR ====================
 
 @Composable
 fun AulaVerdeBottomBar(
@@ -357,10 +329,7 @@ fun AulaVerdeBottomBar(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = Blanco,
-        shape = RoundedCornerShape(
-            topStart = 22.dp,
-            topEnd = 22.dp
-        ),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         shadowElevation = 8.dp
     ) {
         NavigationBar(
@@ -420,8 +389,7 @@ private fun RowScope.ItemNavegacion(
                 titulo,
                 fontSize = 11.sp,
                 fontWeight = if (seleccionado)
-                    FontWeight.Bold
-                else FontWeight.Medium,
+                    FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1
             )
         },

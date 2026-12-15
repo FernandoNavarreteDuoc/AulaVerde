@@ -15,13 +15,10 @@ import java.io.IOException
 
 class RubricaSync(context: Context) {
 
-    private val database =
-        AulaVerdeDatabase.obtenerInstancia(context)
-
+    private val database = AulaVerdeDatabase.obtenerInstancia(context)
     private val rubricaDao = database.rubricaDao()
-
+    private val evaluacionDao = database.evaluacionDao()
     private val api = RetrofitClient.apiSinReintentos
-
     private val sessionManager = SessionManager(context)
 
     companion object {
@@ -29,28 +26,22 @@ class RubricaSync(context: Context) {
     }
 
     enum class EstadoSync {
-
         COMPLETADO,
         REINTENTAR,
         SESION_INVALIDA,
         OMITIR
     }
 
-    // ========================================
-    // SINCRONIZAR RÚBRICAS PENDIENTES
-    // ========================================
+    // Sincronizar rúbricas pendientes
 
     suspend fun sincronizar(
         cuentaId: Int,
         token: String
     ): EstadoSync {
 
-        val pendientes =
-            rubricaDao.obtenerPendientes(cuentaId)
-
         var requiereReintento = false
 
-        for (pendiente in pendientes) {
+        for (pendiente in rubricaDao.obtenerPendientes(cuentaId)) {
 
             val sesion = sessionManager.obtenerSesion()
                 ?: return EstadoSync.SESION_INVALIDA
@@ -60,61 +51,44 @@ class RubricaSync(context: Context) {
                 sesion.token != token ||
                 sesion.usuario.rol.nombre !in
                 listOf("DOCENTE", "INSTRUCTOR")
-            ) {
-
-                return EstadoSync.SESION_INVALIDA
-            }
+            ) return EstadoSync.SESION_INVALIDA
 
             val actual = rubricaDao.buscarPorIdLocal(
-                pendiente.rubrica.idLocal,
-                cuentaId
+                pendiente.rubrica.idLocal, cuentaId
             ) ?: continue
 
-            if (actual.rubrica.sincronizado) {
-                continue
-            }
+            if (actual.rubrica.sincronizado) continue
 
-            val resultado = when (
-                actual.rubrica.operacionPendiente
-            ) {
+            val resultado = when (actual.rubrica.operacionPendiente) {
 
                 "CREAR" -> sincronizarCreacion(
-                    "Bearer $token",
-                    actual
+                    "Bearer $token", actual
                 )
 
                 "DESACTIVAR" -> sincronizarDesactivacion(
-                    "Bearer $token",
-                    actual
+                    "Bearer $token", actual
                 )
 
                 else -> EstadoSync.OMITIR
             }
 
             when (resultado) {
-
-                EstadoSync.REINTENTAR -> {
+                EstadoSync.REINTENTAR ->
                     requiereReintento = true
-                }
 
-                EstadoSync.SESION_INVALIDA -> {
+                EstadoSync.SESION_INVALIDA ->
                     return EstadoSync.SESION_INVALIDA
-                }
 
                 else -> Unit
             }
         }
 
-        return if (requiereReintento) {
+        return if (requiereReintento)
             EstadoSync.REINTENTAR
-        } else {
-            EstadoSync.COMPLETADO
-        }
+        else EstadoSync.COMPLETADO
     }
 
-    // ========================================
-    // CREAR RÚBRICA EN EL BACKEND
-    // ========================================
+    // Crear rúbrica en el backend
 
     private suspend fun sincronizarCreacion(
         token: String,
@@ -126,8 +100,7 @@ class RubricaSync(context: Context) {
         val reservado = database.withTransaction {
 
             val actual = rubricaDao.buscarPorIdLocal(
-                rubrica.idLocal,
-                rubrica.cuentaId
+                rubrica.idLocal, rubrica.cuentaId
             )
 
             if (
@@ -143,17 +116,14 @@ class RubricaSync(context: Context) {
             } else {
 
                 rubricaDao.marcarCreacionParaRevision(
-                    rubrica.idLocal,
-                    rubrica.cuentaId
+                    rubrica.idLocal, rubrica.cuentaId
                 )
 
                 true
             }
         }
 
-        if (!reservado) {
-            return EstadoSync.REINTENTAR
-        }
+        if (!reservado) return EstadoSync.REINTENTAR
 
         try {
 
@@ -169,43 +139,26 @@ class RubricaSync(context: Context) {
 
                 if (remoto?.id == null) {
 
-                    Log.w(
-                        TAG,
-                        "El backend no devolvió el ID"
-                    )
+                    Log.w(TAG, "El backend no devolvió el ID")
 
                     return EstadoSync.OMITIR
                 }
 
-                val guardado = guardarSincronizado(
-                    completa,
-                    remoto
-                )
+                return if (guardarSincronizado(completa, remoto)) {
 
-                return if (guardado) {
-
-                    Log.d(
-                        TAG,
-                        "Rúbrica creada: ${remoto.id}"
-                    )
+                    Log.d(TAG, "Rúbrica creada: ${remoto.id}")
 
                     EstadoSync.COMPLETADO
 
                 } else {
 
-                    Log.w(
-                        TAG,
-                        "No se pudieron asociar los IDs remotos"
-                    )
+                    Log.w(TAG, "No se pudieron asociar los IDs remotos")
 
                     EstadoSync.OMITIR
                 }
             }
 
-            if (
-                respuesta.code() == 401 ||
-                respuesta.code() == 403
-            ) {
+            if (respuesta.code() in listOf(401, 403)) {
 
                 restaurarCreacion(completa)
 
@@ -225,21 +178,13 @@ class RubricaSync(context: Context) {
 
         } catch (e: IOException) {
 
-            Log.w(
-                TAG,
-                "No se pudo confirmar la creación",
-                e
-            )
-
-            // Evitar repetir el POST automáticamente.
+            Log.w(TAG, "No se pudo confirmar la creación", e)
 
             return EstadoSync.OMITIR
         }
     }
 
-    // ========================================
-    // RESTAURAR CREACIÓN PENDIENTE
-    // ========================================
+    // Restaurar creación pendiente
 
     private suspend fun restaurarCreacion(
         completa: RubricaCompleta
@@ -250,8 +195,7 @@ class RubricaSync(context: Context) {
         database.withTransaction {
 
             val actual = rubricaDao.buscarPorIdLocal(
-                rubrica.idLocal,
-                rubrica.cuentaId
+                rubrica.idLocal, rubrica.cuentaId
             )
 
             if (
@@ -259,15 +203,12 @@ class RubricaSync(context: Context) {
                     operacionPendiente = "REVISAR_CREACION"
                 )
             ) {
-
                 rubricaDao.actualizarRubrica(rubrica)
             }
         }
     }
 
-    // ========================================
-    // DESACTIVAR RÚBRICA
-    // ========================================
+    // Desactivar rúbrica
 
     private suspend fun sincronizarDesactivacion(
         token: String,
@@ -279,41 +220,57 @@ class RubricaSync(context: Context) {
         val idRemoto = rubrica.idRemoto
             ?: return EstadoSync.OMITIR
 
-        val respuesta = api.desactivarRubrica(
-            token,
-            idRemoto
+        val evaluaciones = evaluacionDao.listarPorRubrica(
+            rubrica.cuentaId,
+            rubrica.idLocal
         )
 
-        if (respuesta.isSuccessful) {
+        if (evaluaciones.any { it.activo != false }) {
 
-            database.withTransaction {
+            Log.w(TAG, "La rúbrica tiene evaluaciones activas")
 
-                val actual = rubricaDao.buscarPorIdLocal(
-                    rubrica.idLocal,
-                    rubrica.cuentaId
-                )
-
-                if (actual?.rubrica == rubrica) {
-
-                    rubricaDao.actualizarRubrica(
-                        rubrica.copy(
-                            activo = false,
-                            sincronizado = true,
-                            operacionPendiente = null
-                        )
-                    )
-                }
-            }
-
-            return EstadoSync.COMPLETADO
+            return EstadoSync.OMITIR
         }
 
-        return evaluarRespuesta(respuesta.code())
+        if (evaluaciones.any { !it.sincronizado }) {
+
+            Log.w(TAG, "La rúbrica tiene evaluaciones pendientes")
+
+            return EstadoSync.REINTENTAR
+        }
+
+        val respuesta = api.desactivarRubrica(
+            token, idRemoto
+        )
+
+        if (!respuesta.isSuccessful)
+            return evaluarRespuesta(respuesta.code())
+
+        return database.withTransaction {
+
+            val actual = rubricaDao.buscarPorIdLocal(
+                rubrica.idLocal, rubrica.cuentaId
+            )
+
+            if (actual?.rubrica == rubrica) {
+
+                rubricaDao.actualizarRubrica(
+                    rubrica.copy(
+                        activo = false,
+                        sincronizado = true,
+                        operacionPendiente = null
+                    )
+                )
+
+                EstadoSync.COMPLETADO
+
+            } else {
+                EstadoSync.REINTENTAR
+            }
+        }
     }
 
-    // ========================================
-    // GUARDAR IDENTIFICADORES REMOTOS
-    // ========================================
+    // Guardar identificadores remotos
 
     private suspend fun guardarSincronizado(
         local: RubricaCompleta,
@@ -322,44 +279,33 @@ class RubricaSync(context: Context) {
 
         val idRemoto = remoto.id ?: return false
 
+        if (idRemoto <= 0) return false
+
         val rubrica = local.rubrica
 
         return database.withTransaction {
 
             val actual = rubricaDao.buscarPorIdLocal(
-                rubrica.idLocal,
-                rubrica.cuentaId
+                rubrica.idLocal, rubrica.cuentaId
             ) ?: return@withTransaction false
 
             if (
                 actual.rubrica != rubrica.copy(
                     operacionPendiente = "REVISAR_CREACION"
                 )
-            ) {
-
-                return@withTransaction false
-            }
+            ) return@withTransaction false
 
             val existente = rubricaDao.buscarPorIdRemoto(
-                idRemoto,
-                rubrica.cuentaId
+                idRemoto, rubrica.cuentaId
             )
 
             if (
                 existente != null &&
                 existente.rubrica.idLocal != rubrica.idLocal
-            ) {
+            ) return@withTransaction false
 
+            if (actual.criterios.size != remoto.criterios.size)
                 return@withTransaction false
-            }
-
-            if (
-                actual.criterios.size !=
-                remoto.criterios.size
-            ) {
-
-                return@withTransaction false
-            }
 
             val criteriosRemotos =
                 remoto.criterios.associateBy { it.orden }
@@ -369,12 +315,9 @@ class RubricaSync(context: Context) {
                 actual.criterios.map {
                     it.criterio.orden
                 }.distinct().size != actual.criterios.size
-            ) {
+            ) return@withTransaction false
 
-                return@withTransaction false
-            }
-
-            // Validar criterios y niveles antes de actualizar.
+            // Validar criterios y niveles
 
             for (item in actual.criterios) {
 
@@ -384,64 +327,46 @@ class RubricaSync(context: Context) {
 
                 if (
                     criterioRemoto.id == null ||
+                    criterioRemoto.id <= 0 ||
                     criterioRemoto.nombre != item.criterio.nombre ||
                     criterioRemoto.puntajeMaximo !=
                     item.criterio.puntajeMaximo
-                ) {
+                ) return@withTransaction false
 
+                if (item.niveles.size != criterioRemoto.niveles.size)
                     return@withTransaction false
-                }
-
-                if (
-                    item.niveles.size !=
-                    criterioRemoto.niveles.size
-                ) {
-
-                    return@withTransaction false
-                }
 
                 val nivelesRemotos =
-                    criterioRemoto.niveles.associateBy {
-                        it.orden
-                    }
+                    criterioRemoto.niveles.associateBy { it.orden }
 
                 if (
-                    nivelesRemotos.size !=
-                    criterioRemoto.niveles.size ||
+                    nivelesRemotos.size != criterioRemoto.niveles.size ||
                     item.niveles.map {
                         it.orden
                     }.distinct().size != item.niveles.size
-                ) {
-
-                    return@withTransaction false
-                }
+                ) return@withTransaction false
 
                 for (nivel in item.niveles) {
 
-                    val nivelRemoto =
-                        nivelesRemotos[nivel.orden]
-                            ?: return@withTransaction false
+                    val nivelRemoto = nivelesRemotos[nivel.orden]
+                        ?: return@withTransaction false
 
                     if (
                         nivelRemoto.id == null ||
+                        nivelRemoto.id <= 0 ||
                         nivelRemoto.nombre != nivel.nombre ||
                         nivelRemoto.puntaje != nivel.puntaje
-                    ) {
-
-                        return@withTransaction false
-                    }
+                    ) return@withTransaction false
                 }
             }
 
-            // Actualizar criterios y niveles conservando
-            // los identificadores locales.
+            // Actualizar conservando los identificadores locales
 
             for (item in actual.criterios) {
 
-                val criterioRemoto =
-                    criteriosRemotos.getValue(
-                        item.criterio.orden
-                    )
+                val criterioRemoto = criteriosRemotos.getValue(
+                    item.criterio.orden
+                )
 
                 rubricaDao.actualizarCriterio(
                     item.criterio.copy(
@@ -454,9 +379,7 @@ class RubricaSync(context: Context) {
                 )
 
                 val nivelesRemotos =
-                    criterioRemoto.niveles.associateBy {
-                        it.orden
-                    }
+                    criterioRemoto.niveles.associateBy { it.orden }
 
                 for (nivel in item.niveles) {
 
@@ -475,7 +398,7 @@ class RubricaSync(context: Context) {
                 }
             }
 
-            // Marcar la rúbrica como sincronizada.
+            // Marcar rúbrica como sincronizada
 
             rubricaDao.actualizarRubrica(
                 actual.rubrica.copy(
@@ -485,8 +408,7 @@ class RubricaSync(context: Context) {
                     puntajeTotal = remoto.puntajeTotal,
                     fechaCreacion = remoto.fechaCreacion,
                     activo = remoto.activo,
-                    usuarioId = remoto.usuarioId
-                        ?: rubrica.cuentaId,
+                    usuarioId = remoto.usuarioId ?: rubrica.cuentaId,
                     sincronizado = true,
                     operacionPendiente = null
                 )
@@ -496,9 +418,7 @@ class RubricaSync(context: Context) {
         }
     }
 
-    // ========================================
-    // CONVERTIR RÚBRICA LOCAL A DTO
-    // ========================================
+    // Convertir rúbrica local a DTO
 
     private fun convertirDTO(
         completa: RubricaCompleta
@@ -545,27 +465,12 @@ class RubricaSync(context: Context) {
         )
     }
 
-    // ========================================
-    // EVALUAR RESPUESTA DEL SERVIDOR
-    // ========================================
+    // Evaluar respuesta del servidor
 
-    private fun evaluarRespuesta(
-        codigo: Int
-    ): EstadoSync {
-
-        return when (codigo) {
-
-            401, 403 ->
-                EstadoSync.SESION_INVALIDA
-
-            408, 429 ->
-                EstadoSync.REINTENTAR
-
-            in 500..599 ->
-                EstadoSync.REINTENTAR
-
-            else ->
-                EstadoSync.OMITIR
+    private fun evaluarRespuesta(codigo: Int): EstadoSync =
+        when (codigo) {
+            401, 403 -> EstadoSync.SESION_INVALIDA
+            408, 429, in 500..599 -> EstadoSync.REINTENTAR
+            else -> EstadoSync.OMITIR
         }
-    }
 }

@@ -27,76 +27,118 @@ class AcademicoViewModel(application: Application) :
 
     private val repository = ApiAcademicoRepository(application)
     private val networkMonitor = NetworkMonitor(application)
-    private val cursoDao = AulaVerdeDatabase
-        .obtenerInstancia(application).cursoDao()
+    private val database = AulaVerdeDatabase.obtenerInstancia(application)
+    private val cursoDao = database.cursoDao()
+    private val rubricaDao = database.rubricaDao()
+    private val evaluacionDao = database.evaluacionDao()
 
     private var token: String? = null
     private var usuario: UsuarioDTO? = null
     private var trabajo: Job? = null
     private var observadorDatos: Job? = null
+
     private var todasLasMatriculas = emptyList<MatriculaDTO>()
+    private var todasLasEvaluaciones = emptyList<EvaluacionDTO>()
+    private var todasLasCalificaciones = emptyList<CalificacionDTO>()
 
     val esDocenteOInstructor: Boolean
         get() = usuario?.rol?.nombre in listOf("DOCENTE", "INSTRUCTOR")
 
-    // Datos académicos
+    // ==================== DATOS ====================
 
     var cursos by mutableStateOf<List<CursoDTO>>(emptyList())
         private set
+
     var estudiantes by mutableStateOf<List<UsuarioDTO>>(emptyList())
         private set
+
     var matriculas by mutableStateOf<List<MatriculaDTO>>(emptyList())
         private set
+
     var rubricas by mutableStateOf<List<RubricaDTO>>(emptyList())
         private set
+
     var evaluaciones by mutableStateOf<List<EvaluacionDTO>>(emptyList())
         private set
+
     var calificaciones by mutableStateOf<List<CalificacionDTO>>(emptyList())
         private set
 
-    // Selecciones
+    // ==================== SELECCIONES ====================
 
     var cursoSeleccionado by mutableStateOf<CursoDTO?>(null)
         private set
+
     var rubricaSeleccionada by mutableStateOf<RubricaDTO?>(null)
         private set
+
     var evaluacionSeleccionada by mutableStateOf<EvaluacionDTO?>(null)
         private set
 
-    // Estados
+    // ==================== ESTADOS ====================
 
     var cargando by mutableStateOf(false)
         private set
+
     var error by mutableStateOf<String?>(null)
         private set
+
     var mensaje by mutableStateOf<String?>(null)
         private set
 
-    // Sincronización
+    // ==================== SINCRONIZACIÓN ====================
 
     var cursosPendientes by mutableStateOf(0)
         private set
+
     var cursosEnRevision by mutableStateOf(0)
         private set
+
     var rubricasPendientes by mutableStateOf(0)
         private set
+
     var rubricasEnRevision by mutableStateOf(0)
         private set
+
     var matriculasPendientes by mutableStateOf(0)
         private set
+
     var matriculasEnRevision by mutableStateOf(0)
         private set
 
+    var evaluacionesPendientes by mutableStateOf(0)
+        private set
+
+    var evaluacionesEnRevision by mutableStateOf(0)
+        private set
+
+    var calificacionesPendientes by mutableStateOf(0)
+        private set
+
+    var calificacionesEnRevision by mutableStateOf(0)
+        private set
+
     val totalPendientes: Int
-        get() = cursosPendientes + rubricasPendientes + matriculasPendientes
+        get() = cursosPendientes +
+                rubricasPendientes +
+                matriculasPendientes +
+                evaluacionesPendientes +
+                calificacionesPendientes
 
     val totalEnRevision: Int
-        get() = cursosEnRevision + rubricasEnRevision + matriculasEnRevision
+        get() = cursosEnRevision +
+                rubricasEnRevision +
+                matriculasEnRevision +
+                evaluacionesEnRevision +
+                calificacionesEnRevision
 
     // ==================== SESIÓN ====================
 
     fun configurarSesion(token: String, usuario: UsuarioDTO) {
-        cerrarSesion(cancelarSync = this.usuario?.id != usuario.id)
+
+        cerrarSesion(
+            cancelarSync = this.usuario?.id != usuario.id
+        )
 
         this.token = token
         this.usuario = usuario
@@ -105,7 +147,8 @@ class AcademicoViewModel(application: Application) :
 
         if (esDocenteOInstructor) {
             SyncManager.programarSincronizacion(
-                getApplication<Application>(), usuario.id
+                getApplication<Application>(),
+                usuario.id
             )
         }
 
@@ -113,6 +156,7 @@ class AcademicoViewModel(application: Application) :
     }
 
     fun cerrarSesion(cancelarSync: Boolean = true) {
+
         if (cancelarSync) {
             usuario?.id?.let {
                 SyncManager.cancelarSincronizacion(
@@ -126,13 +170,17 @@ class AcademicoViewModel(application: Application) :
 
         trabajo = null
         observadorDatos = null
+
         token = null
         usuario = null
 
         cursos = emptyList()
         estudiantes = emptyList()
         rubricas = emptyList()
+
         todasLasMatriculas = emptyList()
+        todasLasEvaluaciones = emptyList()
+        todasLasCalificaciones = emptyList()
 
         limpiarSeleccionCurso()
 
@@ -142,6 +190,10 @@ class AcademicoViewModel(application: Application) :
         rubricasEnRevision = 0
         matriculasPendientes = 0
         matriculasEnRevision = 0
+        evaluacionesPendientes = 0
+        evaluacionesEnRevision = 0
+        calificacionesPendientes = 0
+        calificacionesEnRevision = 0
 
         cargando = false
         limpiarMensajes()
@@ -154,26 +206,15 @@ class AcademicoViewModel(application: Application) :
     // ==================== OBSERVADORES ROOM ====================
 
     private fun observarDatosLocales(cuentaId: Int) {
+
         observadorDatos?.cancel()
 
         observadorDatos = viewModelScope.launch {
 
             launch {
-                repository.observarCursosLocales(cuentaId).collect { lista ->
-                    cursos = lista
-                    actualizarSeleccionCurso(cuentaId, lista)
-                }
-            }
-
-            launch {
-                repository.observarCursosPendientes(cuentaId).collect {
-                    cursosPendientes = it
-                }
-            }
-
-            launch {
-                repository.observarCursosEnRevision(cuentaId).collect {
-                    cursosEnRevision = it
+                repository.observarCursosLocales(cuentaId).collect {
+                    cursos = it
+                    actualizarSeleccionCurso(cuentaId, it)
                 }
             }
 
@@ -181,7 +222,16 @@ class AcademicoViewModel(application: Application) :
 
                 launch {
                     repository.observarEstudiantesLocales(cuentaId).collect {
-                        estudiantes = it
+                        estudiantes = it.filter { estudiante ->
+                            estudiante.activo
+                        }
+                    }
+                }
+
+                launch {
+                    repository.observarRubricasLocales(cuentaId).collect {
+                        rubricas = it
+                        actualizarRubricaSeleccionada(cuentaId)
                     }
                 }
 
@@ -189,6 +239,44 @@ class AcademicoViewModel(application: Application) :
                     repository.observarMatriculasLocales(cuentaId).collect {
                         todasLasMatriculas = it
                         actualizarMatriculasSeleccionadas()
+                    }
+                }
+
+                launch {
+                    repository.observarEvaluacionesLocales(cuentaId).collect {
+                        todasLasEvaluaciones = it
+                        actualizarEvaluacionesSeleccionadas(cuentaId)
+                    }
+                }
+
+                launch {
+                    repository.observarCalificacionesLocales(cuentaId).collect {
+                        todasLasCalificaciones = it
+                        actualizarCalificacionesSeleccionadas()
+                    }
+                }
+
+                launch {
+                    repository.observarCursosPendientes(cuentaId).collect {
+                        cursosPendientes = it
+                    }
+                }
+
+                launch {
+                    repository.observarCursosEnRevision(cuentaId).collect {
+                        cursosEnRevision = it
+                    }
+                }
+
+                launch {
+                    repository.observarRubricasPendientes(cuentaId).collect {
+                        rubricasPendientes = it
+                    }
+                }
+
+                launch {
+                    repository.observarRubricasEnRevision(cuentaId).collect {
+                        rubricasEnRevision = it
                     }
                 }
 
@@ -205,48 +293,46 @@ class AcademicoViewModel(application: Application) :
                 }
 
                 launch {
-                    repository.observarRubricasLocales(cuentaId).collect { lista ->
-                        rubricas = lista
-
-                        val seleccionada = rubricaSeleccionada
-
-                        if (seleccionada != null &&
-                            evaluacionSeleccionada == null
-                        ) {
-                            rubricaSeleccionada = lista.find {
-                                it.id == seleccionada.id
-                            }
-                        }
+                    repository.observarEvaluacionesPendientes(cuentaId).collect {
+                        evaluacionesPendientes = it
                     }
                 }
 
                 launch {
-                    repository.observarRubricasPendientes(cuentaId).collect {
-                        rubricasPendientes = it
+                    repository.observarEvaluacionesEnRevision(cuentaId).collect {
+                        evaluacionesEnRevision = it
                     }
                 }
 
                 launch {
-                    repository.observarRubricasEnRevision(cuentaId).collect {
-                        rubricasEnRevision = it
+                    repository.observarCalificacionesPendientes(cuentaId).collect {
+                        calificacionesPendientes = it
+                    }
+                }
+
+                launch {
+                    repository.observarCalificacionesEnRevision(cuentaId).collect {
+                        calificacionesEnRevision = it
                     }
                 }
             }
         }
     }
 
+    // ==================== ACTUALIZAR SELECCIONES ====================
+
     private suspend fun actualizarSeleccionCurso(
         cuentaId: Int,
         lista: List<CursoDTO>
     ) {
+
         val seleccionado = cursoSeleccionado ?: return
         val id = seleccionado.id ?: return
 
         var actualizado = lista.find { it.id == id }
 
-        // Recuperar el identificador remoto después de sincronizar.
-
         if (actualizado == null && id < 0) {
+
             val local = cursoDao.buscarPorIdLocal(-id, cuentaId)
 
             actualizado = local?.idRemoto?.let { remoto ->
@@ -254,28 +340,127 @@ class AcademicoViewModel(application: Application) :
             }
         }
 
-        // Evitar modificar una selección que cambió durante la consulta.
-
-        if (cursoSeleccionado?.id != id ||
-            usuario?.id != cuentaId
+        if (
+            usuario?.id != cuentaId ||
+            cursoSeleccionado?.id != id
         ) return
 
         if (actualizado == null) {
+
             limpiarSeleccionCurso()
+
         } else {
+
             cursoSeleccionado = actualizado
 
             if (esDocenteOInstructor) {
                 actualizarMatriculasSeleccionadas()
+                actualizarEvaluacionesSeleccionadas(cuentaId)
             }
         }
     }
 
+    private suspend fun actualizarRubricaSeleccionada(
+        cuentaId: Int
+    ) {
+
+        val seleccionada = rubricaSeleccionada ?: return
+        val id = seleccionada.id ?: return
+
+        var actualizada = rubricas.find { it.id == id }
+
+        if (actualizada == null && id < 0) {
+
+            val local = rubricaDao.buscarPorIdLocal(
+                -id, cuentaId
+            )
+
+            actualizada = local?.rubrica?.idRemoto?.let { remoto ->
+                rubricas.find { it.id == remoto }
+            }
+        }
+
+        if (
+            usuario?.id != cuentaId ||
+            rubricaSeleccionada?.id != id
+        ) return
+
+        if (actualizada != null) {
+            rubricaSeleccionada = actualizada
+        }
+    }
+
     private fun actualizarMatriculasSeleccionadas() {
+
         val cursoId = cursoSeleccionado?.id
 
         matriculas = todasLasMatriculas.filter {
             it.cursoId == cursoId && it.activo != false
+        }
+    }
+
+    private suspend fun actualizarEvaluacionesSeleccionadas(
+        cuentaId: Int
+    ) {
+
+        val cursoId = cursoSeleccionado?.id
+
+        evaluaciones = todasLasEvaluaciones.filter {
+            it.cursoId == cursoId && it.activo != false
+        }
+
+        val seleccionada = evaluacionSeleccionada ?: return
+        val id = seleccionada.id ?: return
+
+        var actualizada = evaluaciones.find { it.id == id }
+
+        if (actualizada == null && id < 0) {
+
+            val local = evaluacionDao.buscarPorIdLocal(
+                -id, cuentaId
+            )
+
+            actualizada = local?.idRemoto?.let { remoto ->
+                evaluaciones.find { it.id == remoto }
+            }
+        }
+
+        if (
+            usuario?.id != cuentaId ||
+            evaluacionSeleccionada?.id != id ||
+            cursoSeleccionado?.id != cursoId
+        ) return
+
+        if (actualizada != null) {
+
+            evaluacionSeleccionada = actualizada
+
+            rubricaSeleccionada = repository.buscarRubricaLocal(
+                cuentaId, actualizada.rubricaId
+            )
+
+            actualizarCalificacionesSeleccionadas()
+
+        } else {
+
+            val local = if (id < 0) {
+                evaluacionDao.buscarPorIdLocal(-id, cuentaId)
+            } else {
+                evaluacionDao.buscarPorIdRemoto(id, cuentaId)
+            }
+
+            if (local == null || local.activo == false) {
+                limpiarSeleccionEvaluacion()
+            }
+        }
+    }
+
+    private fun actualizarCalificacionesSeleccionadas() {
+
+        val evaluacionId = evaluacionSeleccionada?.id
+
+        calificaciones = todasLasCalificaciones.filter {
+            it.evaluacionId == evaluacionId
         }
     }
 
@@ -288,14 +473,150 @@ class AcademicoViewModel(application: Application) :
     fun esMatriculaLocal(matricula: MatriculaDTO) =
         (matricula.id ?: 0) < 0
 
-    private fun limpiarSeleccionCurso() {
-        cursoSeleccionado = null
-        rubricaSeleccionada = null
-        evaluacionSeleccionada = null
+    fun esEvaluacionLocal(evaluacion: EvaluacionDTO) =
+        (evaluacion.id ?: 0) < 0
 
+    fun esCalificacionLocal(calificacion: CalificacionDTO) =
+        (calificacion.id ?: 0) < 0
+
+    private fun limpiarSeleccionEvaluacion() {
+
+        evaluacionSeleccionada = null
+        rubricaSeleccionada = null
+        calificaciones = emptyList()
+    }
+
+    private fun limpiarSeleccionCurso() {
+
+        cursoSeleccionado = null
         matriculas = emptyList()
         evaluaciones = emptyList()
-        calificaciones = emptyList()
+
+        limpiarSeleccionEvaluacion()
+    }
+
+    // ==================== CARGAR DATOS ====================
+
+    fun cargarDatos() {
+
+        val cuentaId = usuario?.id ?: return
+
+        ejecutar { tokenActual ->
+
+            cursos = repository.obtenerCursosLocales(cuentaId)
+
+            if (esDocenteOInstructor) {
+
+                estudiantes = repository
+                    .obtenerEstudiantesLocales(cuentaId)
+                    .filter { it.activo }
+
+                rubricas = repository.obtenerRubricasLocales(cuentaId)
+
+                if (!hayConexion()) {
+
+                    mensaje = "Mostrando datos almacenados sin conexión"
+
+                    return@ejecutar
+                }
+
+                cursos = obtenerDatos(
+                    repository.listarCursosPorUsuario(
+                        tokenActual, cuentaId
+                    )
+                )
+
+                estudiantes = obtenerDatos(
+                    repository.listarEstudiantes(
+                        tokenActual, cuentaId
+                    )
+                ).filter { it.activo }
+
+                comprobarRespuesta(
+                    repository.listarRubricasPorUsuario(
+                        tokenActual, cuentaId
+                    )
+                )
+
+                rubricas = repository.obtenerRubricasLocales(cuentaId)
+
+                // Descargar matrículas, evaluaciones y notas.
+
+                for (curso in cursos) {
+
+                    val cursoId = curso.id ?: continue
+
+                    if (cursoId <= 0) continue
+
+                    comprobarRespuesta(
+                        repository.listarMatriculasPorCurso(
+                            tokenActual, cuentaId, cursoId
+                        )
+                    )
+
+                    val evaluacionesCurso = obtenerDatos(
+                        repository.listarEvaluacionesPorCurso(
+                            tokenActual, cuentaId, cursoId
+                        )
+                    )
+
+                    for (evaluacion in evaluacionesCurso) {
+
+                        val evaluacionId = evaluacion.id ?: continue
+
+                        if (evaluacionId <= 0) continue
+
+                        comprobarRespuesta(
+                            repository.listarCalificacionesPorEvaluacion(
+                                tokenActual,
+                                cuentaId,
+                                evaluacionId
+                            )
+                        )
+                    }
+                }
+
+                actualizarSeleccionCurso(cuentaId, cursos)
+
+            } else {
+
+                if (!hayConexion()) {
+
+                    mensaje = "Sin conexión a Internet"
+
+                    return@ejecutar
+                }
+
+                cursos = obtenerDatos(
+                    repository.listarCursosPorEstudiante(
+                        tokenActual, cuentaId
+                    )
+                )
+
+                matriculas = obtenerDatos(
+                    repository.listarMatriculasPorEstudiante(
+                        tokenActual, cuentaId
+                    )
+                ).filter { it.activo != false }
+
+                val notas = mutableListOf<CalificacionDTO>()
+
+                for (matricula in matriculas) {
+
+                    val id = matricula.id ?: continue
+
+                    notas.addAll(
+                        obtenerDatos(
+                            repository.listarCalificacionesPorMatricula(
+                                tokenActual, id
+                            )
+                        )
+                    )
+                }
+
+                calificaciones = notas
+            }
+        }
     }
 
     // ==================== ESTUDIANTES ====================
@@ -306,6 +627,7 @@ class AcademicoViewModel(application: Application) :
         } ?: "Estudiante #$estudianteId"
 
     fun recargarEstudiantes() {
+
         if (!comprobarPermisos()) return
 
         val cuentaId = usuario?.id ?: return
@@ -317,157 +639,51 @@ class AcademicoViewModel(application: Application) :
                 .filter { it.activo }
 
             if (hayConexion()) {
-                comprobarRespuesta(
-                    repository.listarEstudiantes(tokenActual, cuentaId)
-                )
 
-                estudiantes = repository
-                    .obtenerEstudiantesLocales(cuentaId)
-                    .filter { it.activo }
-
-                mensaje = "Estudiantes actualizados"
-            } else {
-                mensaje = "Mostrando estudiantes almacenados sin conexión"
-            }
-        }
-    }
-
-    // ==================== CARGA DE DATOS ====================
-
-    fun cargarDatos() {
-        val usuarioActual = usuario ?: return
-        val cuentaId = usuarioActual.id
-
-        ejecutar { tokenActual ->
-
-            cursos = repository.obtenerCursosLocales(cuentaId)
-
-            if (esDocenteOInstructor) {
-                rubricas = repository.obtenerRubricasLocales(cuentaId)
-
-                estudiantes = repository
-                    .obtenerEstudiantesLocales(cuentaId)
-                    .filter { it.activo }
-            }
-
-            if (!hayConexion()) {
-                mensaje = if (
-                    cursos.isEmpty() &&
-                    rubricas.isEmpty() &&
-                    estudiantes.isEmpty()
-                ) {
-                    "No hay datos almacenados localmente"
-                } else {
-                    "Mostrando datos almacenados sin conexión"
-                }
-
-                return@ejecutar
-            }
-
-            if (esDocenteOInstructor) {
-
-                cursos = obtenerDatos(
-                    repository.listarCursosPorUsuario(
-                        tokenActual, cuentaId
-                    )
-                ).filter { it.activo != false }
-
-                comprobarRespuesta(
+                estudiantes = obtenerDatos(
                     repository.listarEstudiantes(
                         tokenActual, cuentaId
                     )
-                )
-
-                estudiantes = repository
-                    .obtenerEstudiantesLocales(cuentaId)
-                    .filter { it.activo }
-
-                comprobarRespuesta(
-                    repository.listarRubricasPorUsuario(
-                        tokenActual, cuentaId
-                    )
-                )
-
-                rubricas = repository.obtenerRubricasLocales(cuentaId)
-
-                // Descargar las matrículas de todos los cursos remotos.
-
-                for (curso in cursos) {
-                    val id = curso.id ?: continue
-
-                    if (id > 0) {
-                        comprobarRespuesta(
-                            repository.listarMatriculasPorCurso(
-                                tokenActual, cuentaId, id
-                            )
-                        )
-                    }
-                }
+                ).filter { it.activo }
 
             } else {
 
-                cursos = obtenerDatos(
-                    repository.listarCursosPorEstudiante(
-                        tokenActual, cuentaId
-                    )
-                ).filter { it.activo != false }
-
-                matriculas = obtenerDatos(
-                    repository.listarMatriculasPorEstudiante(
-                        tokenActual, cuentaId
-                    )
-                )
-
-                val notas = mutableListOf<CalificacionDTO>()
-
-                matriculas.forEach { matricula ->
-                    matricula.id?.let { id ->
-                        notas.addAll(
-                            obtenerDatos(
-                                repository.listarCalificacionesPorMatricula(
-                                    tokenActual, id
-                                )
-                            )
-                        )
-                    }
-                }
-
-                calificaciones = notas
+                mensaje = "Mostrando estudiantes almacenados"
             }
         }
     }
 
     // ==================== CURSOS ====================
 
-    fun crearCurso(nombre: String, descripcion: String = "") {
+    fun crearCurso(
+        nombre: String,
+        descripcion: String
+    ) {
+
         if (!comprobarPermisos()) return
 
         val cuentaId = usuario?.id ?: return
 
         if (nombre.isBlank()) {
+
             error = "Ingresa el nombre del curso"
+
             return
         }
 
-        ejecutar { tokenActual ->
+        ejecutar {
 
             val nuevo = CursoDTO(
                 nombre = nombre.trim(),
-                descripcion = descripcion.trim()
+                descripcion = descripcion.trim(),
+                fechaCreacion = LocalDate.now().toString(),
+                activo = true,
+                usuarioId = cuentaId
             )
 
-            if (!hayConexion()) {
-                repository.crearCursoLocal(cuentaId, nuevo)
-                mensaje = "Curso guardado sin conexión"
-            } else {
-                obtenerDatos(
-                    repository.crearCurso(tokenActual, cuentaId, nuevo)
-                )
+            repository.crearCursoLocal(cuentaId, nuevo)
 
-                mensaje = "Curso creado correctamente"
-            }
-
-            cursos = repository.obtenerCursosLocales(cuentaId)
+            mensaje = mensajeGuardado("Curso")
         }
     }
 
@@ -476,171 +692,126 @@ class AcademicoViewModel(application: Application) :
         nombre: String,
         descripcion: String
     ) {
+
         if (!comprobarPermisos()) return
 
-        val id = curso.id ?: return
         val cuentaId = usuario?.id ?: return
+        val id = curso.id ?: return
 
         if (nombre.isBlank()) {
+
             error = "Ingresa el nombre del curso"
-            return
-        }
 
-        ejecutar { tokenActual ->
-
-            val usarLocal = id < 0 || !hayConexion() ||
-                    repository.cursoTieneCambiosPendientes(cuentaId, id)
-
-            val actualizado = if (usarLocal) {
-
-                repository.actualizarCursoLocal(
-                    cuentaId, id, nombre, descripcion
-                ).also {
-                    mensaje = "Cambios guardados localmente"
-                }
-
-            } else {
-
-                obtenerDatos(
-                    repository.actualizarCurso(
-                        tokenActual,
-                        id,
-                        curso.copy(
-                            nombre = nombre.trim(),
-                            descripcion = descripcion.trim()
-                        ),
-                        cuentaId
-                    )
-                ).also {
-                    mensaje = "Curso actualizado correctamente"
-                }
-            }
-
-            cursos = repository.obtenerCursosLocales(cuentaId)
-
-            if (cursoSeleccionado?.id == id) {
-                cursoSeleccionado = actualizado
-            }
-        }
-    }
-
-    fun eliminarCurso(curso: CursoDTO) {
-        if (!comprobarPermisos()) return
-
-        val id = curso.id ?: return
-        val cuentaId = usuario?.id ?: return
-
-        ejecutar { tokenActual ->
-
-            val usarLocal = id < 0 || !hayConexion() ||
-                    repository.cursoTieneCambiosPendientes(cuentaId, id)
-
-            if (usarLocal) {
-                repository.eliminarCursoLocal(cuentaId, id)
-                mensaje = "Curso eliminado localmente"
-            } else {
-                comprobarRespuesta(
-                    repository.desactivarCurso(
-                        tokenActual, id, cuentaId
-                    )
-                )
-
-                mensaje = "Curso desactivado correctamente"
-            }
-
-            cursos = repository.obtenerCursosLocales(cuentaId)
-
-            if (cursoSeleccionado?.id == id) {
-                limpiarSeleccionCurso()
-            }
-        }
-    }
-
-    fun seleccionarCurso(curso: CursoDTO) {
-        if (cargando) return
-
-        val id = curso.id ?: return
-        val cuentaId = usuario?.id ?: return
-
-        cursoSeleccionado = curso
-        rubricaSeleccionada = null
-        evaluacionSeleccionada = null
-        evaluaciones = emptyList()
-
-        if (esDocenteOInstructor) {
-            calificaciones = emptyList()
-            actualizarMatriculasSeleccionadas()
-        }
-
-        ejecutar { tokenActual ->
-
-            if (esDocenteOInstructor) {
-
-                val idActual = cursoSeleccionado?.id ?: id
-
-                val locales = repository.obtenerMatriculasLocales(
-                    cuentaId, idActual
-                )
-
-                if (cursoSeleccionado?.id == idActual) {
-                    matriculas = locales
-                }
-            }
-
-            val idActual = cursoSeleccionado?.id ?: return@ejecutar
-
-            if (idActual < 0 || !hayConexion()) {
-
-                mensaje = if (idActual < 0) {
-                    "Curso pendiente de sincronización"
-                } else {
-                    "Mostrando curso y matrículas sin conexión"
-                }
-
-                return@ejecutar
-            }
-
-            if (esDocenteOInstructor) {
-
-                val lista = obtenerDatos(
-                    repository.listarMatriculasPorCurso(
-                        tokenActual, cuentaId, idActual
-                    )
-                )
-
-                if (cursoSeleccionado?.id == idActual) {
-                    matriculas = lista.filter { it.activo != false }
-                }
-            }
-
-            val listaEvaluaciones = obtenerDatos(
-                repository.listarEvaluacionesPorCurso(
-                    tokenActual, idActual
-                )
-            ).filter { it.activo != false }
-
-            if (cursoSeleccionado?.id == idActual) {
-                evaluaciones = listaEvaluaciones
-            }
-        }
-    }
-
-    // ==================== MATRÍCULAS OFFLINE ====================
-
-    fun matricularEstudiante(estudianteId: Int) {
-        if (!comprobarPermisos()) return
-
-        val cuentaId = usuario?.id ?: return
-
-        if (cursoSeleccionado?.id == null) {
-            error = "Selecciona un curso"
             return
         }
 
         ejecutar {
 
-            val cursoId = cursoSeleccionado?.id
-                ?: kotlin.error("Selecciona un curso")
+            repository.actualizarCursoLocal(
+                cuentaId,
+                id,
+                nombre,
+                descripcion
+            )
+
+            mensaje = "Curso actualizado. Se sincronizará automáticamente."
+        }
+    }
+
+    fun eliminarCurso(curso: CursoDTO) {
+
+        if (!comprobarPermisos()) return
+
+        val cuentaId = usuario?.id ?: return
+        val id = curso.id ?: return
+
+        ejecutar {
+
+            repository.eliminarCursoLocal(cuentaId, id)
+
+            if (cursoSeleccionado?.id == id) {
+                limpiarSeleccionCurso()
+            }
+
+            mensaje = "Curso desactivado correctamente"
+        }
+    }
+
+    fun seleccionarCurso(curso: CursoDTO) {
+
+        val cuentaId = usuario?.id ?: return
+        val cursoId = curso.id ?: return
+
+        if (cargando) return
+
+        cursoSeleccionado = curso
+        evaluaciones = emptyList()
+
+        if (esDocenteOInstructor) {
+
+            limpiarSeleccionEvaluacion()
+            actualizarMatriculasSeleccionadas()
+
+            ejecutar { tokenActual ->
+
+                matriculas = repository.obtenerMatriculasLocales(
+                    cuentaId, cursoId
+                )
+
+                evaluaciones = repository.obtenerEvaluacionesLocales(
+                    cuentaId, cursoId
+                )
+
+                if (cursoId > 0 && hayConexion()) {
+
+                    matriculas = obtenerDatos(
+                        repository.listarMatriculasPorCurso(
+                            tokenActual, cuentaId, cursoId
+                        )
+                    )
+
+                    evaluaciones = obtenerDatos(
+                        repository.listarEvaluacionesPorCurso(
+                            tokenActual, cuentaId, cursoId
+                        )
+                    )
+                }
+            }
+
+        } else {
+
+            evaluacionSeleccionada = null
+            rubricaSeleccionada = null
+
+            if (!hayConexion()) return
+
+            ejecutar { tokenActual ->
+
+                evaluaciones = obtenerDatos(
+                    repository.listarEvaluacionesPorCurso(
+                        tokenActual, cursoId
+                    )
+                )
+            }
+        }
+    }
+
+    // ==================== MATRÍCULAS ====================
+
+    fun matricularEstudiante(estudianteId: Int) {
+
+        if (!comprobarPermisos()) return
+
+        val cuentaId = usuario?.id ?: return
+
+        val cursoId = cursoSeleccionado?.id ?: run {
+
+            error = "Selecciona un curso"
+
+            return
+        }
+
+        ejecutar {
 
             repository.crearMatriculaLocal(
                 cuentaId, cursoId, estudianteId
@@ -651,24 +822,24 @@ class AcademicoViewModel(application: Application) :
     }
 
     fun eliminarMatricula(matricula: MatriculaDTO) {
+
         if (!comprobarPermisos()) return
 
-        val id = matricula.id ?: return
         val cuentaId = usuario?.id ?: return
+        val id = matricula.id ?: return
 
         ejecutar {
 
-            repository.desactivarMatriculaLocal(cuentaId, id)
+            repository.desactivarMatriculaLocal(
+                cuentaId, id
+            )
 
-            mensaje = if (id < 0) {
-                "Matrícula local eliminada correctamente"
-            } else {
-                "Matrícula desactivada. Pendiente de sincronización."
-            }
+            mensaje = "Matrícula desactivada correctamente"
         }
     }
 
     fun recargarMatriculas() {
+
         if (!comprobarPermisos()) return
 
         val cuentaId = usuario?.id ?: return
@@ -676,115 +847,67 @@ class AcademicoViewModel(application: Application) :
 
         ejecutar { tokenActual ->
 
-            val locales = repository.obtenerMatriculasLocales(
+            matriculas = repository.obtenerMatriculasLocales(
                 cuentaId, cursoId
             )
 
-            if (cursoSeleccionado?.id == cursoId) {
-                matriculas = locales
-            }
-
             if (cursoId > 0 && hayConexion()) {
 
-                val lista = obtenerDatos(
+                matriculas = obtenerDatos(
                     repository.listarMatriculasPorCurso(
                         tokenActual, cuentaId, cursoId
                     )
                 )
-
-                if (cursoSeleccionado?.id == cursoId) {
-                    matriculas = lista.filter { it.activo != false }
-                }
-
-                mensaje = "Matrículas actualizadas"
-
-            } else {
-                mensaje = "Mostrando matrículas almacenadas localmente"
             }
         }
     }
 
-    // ==================== RÚBRICAS OFFLINE ====================
+    // ==================== RÚBRICAS ====================
 
-    fun crearRubrica(
-        nombre: String,
-        descripcion: String,
-        criterios: List<CriterioDTO>
-    ) {
+    fun crearRubrica(rubrica: RubricaDTO) {
+
         if (!comprobarPermisos()) return
 
         val cuentaId = usuario?.id ?: return
 
-        if (nombre.isBlank()) {
-            error = "Ingresa el nombre de la rúbrica"
-            return
-        }
-
-        if (criterios.isEmpty()) {
-            error = "Agrega al menos un criterio"
-            return
-        }
-
-        if (criterios.any {
-                it.nombre.isBlank() ||
-                        it.niveles.isEmpty() ||
-                        it.puntajeMaximo <= 0
-            }
-        ) {
-            error = "Revisa los criterios de la rúbrica"
-            return
-        }
-
         ejecutar {
 
-            val nueva = RubricaDTO(
-                nombre = nombre.trim(),
-                descripcion = descripcion.trim(),
-                puntajeTotal = criterios.sumOf { it.puntajeMaximo },
-                criterios = criterios
+            repository.crearRubricaLocal(
+                cuentaId, rubrica
             )
-
-            repository.crearRubricaLocal(cuentaId, nueva)
-
-            rubricas = repository.obtenerRubricasLocales(cuentaId)
 
             mensaje = mensajeGuardado("Rúbrica")
         }
     }
 
     fun seleccionarRubrica(rubrica: RubricaDTO) {
-        rubricaSeleccionada = rubrica
 
-        if (esRubricaLocal(rubrica)) {
-            mensaje = "Esta rúbrica está pendiente de sincronización"
-        }
+        rubricaSeleccionada = rubrica
     }
 
     fun eliminarRubrica(rubrica: RubricaDTO) {
+
         if (!comprobarPermisos()) return
 
-        val id = rubrica.id ?: return
         val cuentaId = usuario?.id ?: return
+        val id = rubrica.id ?: return
 
         ejecutar {
 
-            repository.desactivarRubricaLocal(cuentaId, id)
-
-            rubricas = repository.obtenerRubricasLocales(cuentaId)
+            repository.desactivarRubricaLocal(
+                cuentaId, id
+            )
 
             if (rubricaSeleccionada?.id == id) {
                 rubricaSeleccionada = null
             }
 
-            mensaje = if (id < 0) {
-                "Rúbrica local eliminada correctamente"
-            } else {
-                "Rúbrica desactivada. Pendiente de sincronización."
-            }
+            mensaje = "Rúbrica desactivada correctamente"
         }
     }
 
     fun recargarRubricas() {
+
         if (!comprobarPermisos()) return
 
         val cuentaId = usuario?.id ?: return
@@ -802,10 +925,6 @@ class AcademicoViewModel(application: Application) :
                 )
 
                 rubricas = repository.obtenerRubricasLocales(cuentaId)
-                mensaje = "Rúbricas actualizadas"
-
-            } else {
-                mensaje = "Mostrando rúbricas almacenadas sin conexión"
             }
         }
     }
@@ -819,90 +938,120 @@ class AcademicoViewModel(application: Application) :
         exigencia: Int = 60,
         fecha: String = LocalDate.now().toString()
     ) {
+
         if (!comprobarPermisos()) return
 
         val cuentaId = usuario?.id ?: return
 
         val cursoId = cursoSeleccionado?.id ?: run {
+
             error = "Selecciona un curso"
+
             return
         }
-
-        if (cursoId <= 0 || rubricaId <= 0) {
-            error = "Debes sincronizar el curso y la rúbrica primero"
-            return
-        }
-
-        if (!comprobarConexion()) return
 
         if (nombre.isBlank()) {
+
             error = "Ingresa el nombre de la evaluación"
+
             return
         }
 
-        if (exigencia !in 1..100) {
-            error = "La exigencia debe estar entre 1 y 100"
+        if (exigencia !in 1..99) {
+
+            error = "La exigencia debe estar entre 1 y 99"
+
             return
         }
 
         try {
+
             LocalDate.parse(fecha)
+
         } catch (e: Exception) {
+
             error = "La fecha debe tener formato yyyy-MM-dd"
+
             return
         }
 
-        ejecutar { tokenActual ->
+        ejecutar {
 
-            check(!repository.cursoTieneCambiosPendientes(
-                cuentaId, cursoId
-            )) {
-                "Debes sincronizar los cambios del curso primero"
-            }
-
-            check(!repository.rubricaTieneCambiosPendientes(
-                cuentaId, rubricaId
-            )) {
-                "Debes sincronizar los cambios de la rúbrica primero"
-            }
-
-            val nueva = EvaluacionDTO(
+            repository.crearEvaluacionLocal(
+                cuentaId = cuentaId,
+                cursoId = cursoId,
+                rubricaId = rubricaId,
                 nombre = nombre.trim(),
                 descripcion = descripcion.trim(),
-                fechaEvaluacion = fecha,
                 exigencia = exigencia,
-                cursoId = cursoId,
-                rubricaId = rubricaId
+                fecha = fecha
             )
 
-            val creada = obtenerDatos(
-                repository.crearEvaluacion(tokenActual, nueva)
-            )
-
-            evaluaciones = evaluaciones + creada
-            mensaje = "Evaluación creada correctamente"
+            mensaje = mensajeGuardado("Evaluación")
         }
     }
 
     fun seleccionarEvaluacion(evaluacion: EvaluacionDTO) {
-        if (!comprobarConexion()) return
 
+        val cuentaId = usuario?.id ?: return
         val id = evaluacion.id ?: return
 
-        ejecutar { tokenActual ->
+        if (cargando) return
 
-            evaluacionSeleccionada = evaluacion
-            rubricaSeleccionada = null
+        if (esDocenteOInstructor) {
 
-            rubricaSeleccionada = obtenerDatos(
-                repository.buscarRubricaPorEvaluacion(tokenActual, id)
-            )
+            ejecutar { tokenActual ->
 
-            if (esDocenteOInstructor) {
-                calificaciones = emptyList()
+                evaluacionSeleccionada = evaluacion
 
-                calificaciones = obtenerDatos(
-                    repository.listarCalificacionesPorEvaluacion(
+                rubricaSeleccionada = repository.buscarRubricaLocal(
+                    cuentaId,
+                    evaluacion.rubricaId
+                )
+
+                calificaciones = repository.obtenerCalificacionesLocales(
+                    cuentaId, id
+                )
+
+                if (id > 0 && hayConexion()) {
+
+                    if (rubricaSeleccionada == null) {
+
+                        comprobarRespuesta(
+                            repository.listarRubricasPorUsuario(
+                                tokenActual, cuentaId
+                            )
+                        )
+
+                        rubricaSeleccionada =
+                            repository.buscarRubricaLocal(
+                                cuentaId,
+                                evaluacion.rubricaId
+                            )
+                    }
+
+                    calificaciones = obtenerDatos(
+                        repository.listarCalificacionesPorEvaluacion(
+                            tokenActual, cuentaId, id
+                        )
+                    )
+                }
+
+                if (rubricaSeleccionada == null) {
+                    error = "La rúbrica no está disponible localmente"
+                }
+            }
+
+        } else {
+
+            if (!comprobarConexion()) return
+
+            ejecutar { tokenActual ->
+
+                evaluacionSeleccionada = evaluacion
+
+                rubricaSeleccionada = obtenerDatos(
+                    repository.buscarRubricaPorEvaluacion(
                         tokenActual, id
                     )
                 )
@@ -911,25 +1060,47 @@ class AcademicoViewModel(application: Application) :
     }
 
     fun eliminarEvaluacion(evaluacion: EvaluacionDTO) {
-        if (!comprobarPermisos() || !comprobarConexion()) return
 
+        if (!comprobarPermisos()) return
+
+        val cuentaId = usuario?.id ?: return
         val id = evaluacion.id ?: return
 
-        ejecutar { tokenActual ->
+        ejecutar {
 
-            comprobarRespuesta(
-                repository.desactivarEvaluacion(tokenActual, id)
+            repository.desactivarEvaluacionLocal(
+                cuentaId, id
             )
 
-            evaluaciones = evaluaciones.filterNot { it.id == id }
-
             if (evaluacionSeleccionada?.id == id) {
-                evaluacionSeleccionada = null
-                rubricaSeleccionada = null
-                calificaciones = emptyList()
+                limpiarSeleccionEvaluacion()
             }
 
             mensaje = "Evaluación desactivada correctamente"
+        }
+    }
+
+    fun recargarEvaluaciones() {
+
+        if (!comprobarPermisos()) return
+
+        val cuentaId = usuario?.id ?: return
+        val cursoId = cursoSeleccionado?.id ?: return
+
+        ejecutar { tokenActual ->
+
+            evaluaciones = repository.obtenerEvaluacionesLocales(
+                cuentaId, cursoId
+            )
+
+            if (cursoId > 0 && hayConexion()) {
+
+                evaluaciones = obtenerDatos(
+                    repository.listarEvaluacionesPorCurso(
+                        tokenActual, cuentaId, cursoId
+                    )
+                )
+            }
         }
     }
 
@@ -940,104 +1111,139 @@ class AcademicoViewModel(application: Application) :
         nivelesSeleccionados: Map<Int, Int>,
         observacion: String = ""
     ) {
-        if (!comprobarPermisos() || !comprobarConexion()) return
+
+        if (!comprobarPermisos()) return
 
         val cuentaId = usuario?.id ?: return
 
         val evaluacionId = evaluacionSeleccionada?.id ?: run {
+
             error = "Selecciona una evaluación"
+
             return
         }
 
         val rubrica = rubricaSeleccionada ?: run {
-            error = "No hay una rúbrica seleccionada"
-            return
-        }
 
-        if (
-            evaluacionId <= 0 ||
-            matriculaId <= 0 ||
-            (rubrica.id ?: 0) <= 0
-        ) {
-            error = "Debes sincronizar los datos antes de calificar"
+            error = "No hay una rúbrica seleccionada"
+
             return
         }
 
         if (matriculas.none {
+
                 it.id == matriculaId &&
                         it.cursoId == evaluacionSeleccionada?.cursoId &&
                         it.activo != false
             }
         ) {
+
             error = "Selecciona una matrícula válida"
+
             return
         }
 
         if (calificaciones.any {
+
                 it.matriculaId == matriculaId &&
                         it.evaluacionId == evaluacionId
             }
         ) {
+
             error = "El estudiante ya tiene una calificación"
+
             return
         }
-
-        val detalles = mutableListOf<DetalleCalificacionDTO>()
 
         for (criterio in rubrica.criterios) {
 
             val criterioId = criterio.id ?: run {
+
                 error = "Criterio inválido"
+
                 return
             }
 
             val nivelId = nivelesSeleccionados[criterioId]
-            val nivel = criterio.niveles.find { it.id == nivelId }
 
-            if (nivelId == null || nivel == null) {
+            if (
+                nivelId == null ||
+                criterio.niveles.none { it.id == nivelId }
+            ) {
+
                 error = "Selecciona un nivel para ${criterio.nombre}"
+
                 return
             }
-
-            if (criterioId <= 0 || nivelId <= 0) {
-                error = "Los criterios y niveles deben estar sincronizados"
-                return
-            }
-
-            detalles.add(
-                DetalleCalificacionDTO(
-                    criterioId = criterioId,
-                    nivelDesempenoId = nivelId,
-                    puntajeObtenido = nivel.puntaje
-                )
-            )
         }
 
-        ejecutar { tokenActual ->
+        ejecutar {
 
-            check(!repository.matriculaTieneCambiosPendientes(
-                cuentaId, matriculaId
-            )) {
-                "Debes sincronizar la matrícula antes de calificar"
-            }
-
-            val nueva = CalificacionDTO(
+            repository.crearCalificacionLocal(
+                cuentaId = cuentaId,
                 evaluacionId = evaluacionId,
                 matriculaId = matriculaId,
-                observacion = observacion.trim(),
-                detalles = detalles
+                nivelesSeleccionados = nivelesSeleccionados,
+                observacion = observacion.trim()
             )
 
-            val creada = obtenerDatos(
-                repository.crearCalificacion(tokenActual, nueva)
-            )
-
-            calificaciones = calificaciones + creada
-            mensaje = "Calificación registrada: ${creada.nota}"
+            mensaje = "Calificación guardada. Nota provisional hasta sincronizar."
         }
     }
 
-    fun obtenerMisCalificaciones(cursoId: Int): List<CalificacionDTO> {
+    fun eliminarCalificacion(calificacion: CalificacionDTO) {
+
+        if (!comprobarPermisos()) return
+
+        val cuentaId = usuario?.id ?: return
+        val id = calificacion.id ?: return
+
+        if (id >= 0) {
+
+            error = "Solo puedes eliminar calificaciones locales no sincronizadas"
+
+            return
+        }
+
+        ejecutar {
+
+            repository.eliminarCalificacionLocal(
+                cuentaId, id
+            )
+
+            mensaje = "Calificación local eliminada"
+        }
+    }
+
+    fun recargarCalificaciones() {
+
+        if (!comprobarPermisos()) return
+
+        val cuentaId = usuario?.id ?: return
+        val evaluacionId = evaluacionSeleccionada?.id ?: return
+
+        ejecutar { tokenActual ->
+
+            calificaciones = repository.obtenerCalificacionesLocales(
+                cuentaId, evaluacionId
+            )
+
+            if (evaluacionId > 0 && hayConexion()) {
+
+                calificaciones = obtenerDatos(
+                    repository.listarCalificacionesPorEvaluacion(
+                        tokenActual,
+                        cuentaId,
+                        evaluacionId
+                    )
+                )
+            }
+        }
+    }
+
+    fun obtenerMisCalificaciones(
+        cursoId: Int
+    ): List<CalificacionDTO> {
 
         val idsMatriculas = matriculas
             .filter { it.cursoId == cursoId }
@@ -1052,6 +1258,7 @@ class AcademicoViewModel(application: Application) :
     // ==================== FUNCIONES AUXILIARES ====================
 
     fun limpiarMensajes() {
+
         error = null
         mensaje = null
     }
@@ -1059,16 +1266,22 @@ class AcademicoViewModel(application: Application) :
     private fun hayConexion() =
         networkMonitor.comprobarConexion()
 
-    private fun mensajeGuardado(elemento: String) =
+    private fun mensajeGuardado(elemento: String): String =
         if (hayConexion()) {
-            "$elemento guardada. Se sincronizará automáticamente."
+
+            "$elemento: registro guardado. Se sincronizará automáticamente."
+
         } else {
-            "$elemento guardada sin conexión. Pendiente de sincronización."
+
+            "$elemento: registro guardado sin conexión."
         }
 
     private fun comprobarPermisos(): Boolean {
+
         if (!esDocenteOInstructor) {
+
             error = "No tienes permiso para realizar esta acción"
+
             return false
         }
 
@@ -1076,39 +1289,54 @@ class AcademicoViewModel(application: Application) :
     }
 
     private fun comprobarConexion(): Boolean {
+
         if (!hayConexion()) {
+
             error = "Esta función requiere conexión a Internet"
+
             return false
         }
 
         return true
     }
 
-    private fun ejecutar(accion: suspend (String) -> Unit) {
+    private fun ejecutar(
+        accion: suspend (String) -> Unit
+    ) {
+
         if (cargando) return
 
         val tokenActual = token ?: run {
+
             error = "Debes iniciar sesión"
+
             return
         }
 
         cargando = true
+
         limpiarMensajes()
 
-        trabajo = viewModelScope.launch(start = CoroutineStart.LAZY) {
+        trabajo = viewModelScope.launch(
+            start = CoroutineStart.LAZY
+        ) {
 
             val trabajoActual = coroutineContext[Job]
 
             try {
+
                 accion(tokenActual)
 
             } catch (e: CancellationException) {
+
                 throw e
 
             } catch (e: Exception) {
 
                 if (trabajo === trabajoActual) {
+
                     error = when (e) {
+
                         is SocketTimeoutException ->
                             "El servidor está tardando en responder"
 
@@ -1123,6 +1351,7 @@ class AcademicoViewModel(application: Application) :
             } finally {
 
                 if (trabajo === trabajoActual) {
+
                     cargando = false
                     trabajo = null
                 }
@@ -1132,17 +1361,24 @@ class AcademicoViewModel(application: Application) :
         trabajo?.start()
     }
 
-    private fun <T> obtenerDatos(respuesta: Response<T>): T {
+    private fun <T> obtenerDatos(
+        respuesta: Response<T>
+    ): T {
+
         comprobarRespuesta(respuesta)
 
         return respuesta.body()
             ?: kotlin.error("El servidor no devolvió datos")
     }
 
-    private fun comprobarRespuesta(respuesta: Response<*>) {
+    private fun comprobarRespuesta(
+        respuesta: Response<*>
+    ) {
+
         if (respuesta.isSuccessful) return
 
         val mensajeError = when (respuesta.code()) {
+
             400 -> "Los datos ingresados no son válidos"
             401 -> "Tu sesión ha expirado"
             403 -> "No tienes permiso para realizar esta acción"
@@ -1150,6 +1386,7 @@ class AcademicoViewModel(application: Application) :
             409 -> "El registro ya existe o presenta un conflicto"
             500 -> "Error interno del servidor"
             503 -> "Servidor temporalmente no disponible"
+
             else -> "Error del servidor (${respuesta.code()})"
         }
 

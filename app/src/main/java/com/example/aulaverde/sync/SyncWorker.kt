@@ -9,6 +9,7 @@ import com.example.aulaverde.api.RetrofitClient
 import com.example.aulaverde.data.CursoDTO
 import com.example.aulaverde.local.database.AulaVerdeDatabase
 import com.example.aulaverde.local.entity.CursoEntity
+import com.example.aulaverde.repository.ProteccionDependencias
 import com.example.aulaverde.session.SessionManager
 import kotlinx.coroutines.CancellationException
 import java.io.IOException
@@ -21,10 +22,14 @@ class SyncWorker(
     private val database = AulaVerdeDatabase.obtenerInstancia(context)
     private val cursoDao = database.cursoDao()
     private val matriculaDao = database.matriculaDao()
+    private val evaluacionDao = database.evaluacionDao()
 
     private val rubricaSync = RubricaSync(context)
     private val matriculaSync = MatriculaSync(context)
+    private val evaluacionCalificacionSync =
+        EvaluacionCalificacionSync(context)
 
+    private val proteccion = ProteccionDependencias(context)
     private val sessionManager = SessionManager(context)
     private val api = RetrofitClient.apiSinReintentos
 
@@ -49,7 +54,7 @@ class SyncWorker(
             val token = "Bearer ${sesion.token}"
             var requiereReintento = false
 
-            // 1. Sincronizar cursos
+            // 1. CURSOS
 
             for (curso in cursoDao.obtenerPendientes(cuentaId)) {
 
@@ -89,7 +94,7 @@ class SyncWorker(
                 }
             }
 
-            // 2. Sincronizar rúbricas
+            // 2. RÚBRICAS
 
             if (isStopped) return Result.retry()
 
@@ -108,7 +113,7 @@ class SyncWorker(
                 else -> Unit
             }
 
-            // 3. Sincronizar matrículas
+            // 3. MATRÍCULAS
 
             if (isStopped) return Result.retry()
 
@@ -127,9 +132,32 @@ class SyncWorker(
                 else -> Unit
             }
 
+            // 4 Y 5. EVALUACIONES Y CALIFICACIONES
+
+            if (isStopped) return Result.retry()
+
+            if (!sesionValida(cuentaId, sesion.token))
+                return Result.success()
+
+            when (
+                evaluacionCalificacionSync.sincronizar(
+                    cuentaId,
+                    sesion.token
+                )
+            ) {
+                EvaluacionCalificacionSync.EstadoSync.REINTENTAR ->
+                    requiereReintento = true
+
+                EvaluacionCalificacionSync.EstadoSync.SESION_INVALIDA ->
+                    return Result.success()
+
+                else -> Unit
+            }
+
             return if (requiereReintento)
                 Result.retry()
-            else Result.success()
+            else
+                Result.success()
 
         } catch (e: CancellationException) {
             throw e
@@ -146,7 +174,7 @@ class SyncWorker(
         }
     }
 
-    // Validar sesión
+    // VALIDAR SESIÓN
 
     private suspend fun sesionValida(
         cuentaId: Int,
@@ -162,7 +190,7 @@ class SyncWorker(
                 listOf("DOCENTE", "INSTRUCTOR")
     }
 
-    // Crear curso
+    // CREAR CURSO
 
     private suspend fun sincronizarCreacion(
         token: String,
@@ -172,7 +200,8 @@ class SyncWorker(
         val reservado = database.withTransaction {
 
             val actual = cursoDao.buscarPorIdLocal(
-                curso.idLocal, curso.cuentaId
+                curso.idLocal,
+                curso.cuentaId
             )
 
             if (
@@ -220,8 +249,10 @@ class SyncWorker(
                 )
 
                 return if (guardado) {
+
                     Log.d(TAG, "Curso creado: ${remoto.id}")
                     EstadoSync.COMPLETADO
+
                 } else {
                     EstadoSync.OMITIR
                 }
@@ -254,7 +285,8 @@ class SyncWorker(
         database.withTransaction {
 
             val actual = cursoDao.buscarPorIdLocal(
-                curso.idLocal, curso.cuentaId
+                curso.idLocal,
+                curso.cuentaId
             )
 
             if (
@@ -267,7 +299,7 @@ class SyncWorker(
         }
     }
 
-    // Actualizar curso
+    // ACTUALIZAR CURSO
 
     private suspend fun sincronizarActualizacion(
         token: String,
@@ -278,7 +310,9 @@ class SyncWorker(
             ?: return EstadoSync.OMITIR
 
         val respuesta = api.actualizarCurso(
-            token, idRemoto, convertirDTO(curso)
+            token,
+            idRemoto,
+            convertirDTO(curso)
         )
 
         if (respuesta.isSuccessful) {
@@ -288,13 +322,14 @@ class SyncWorker(
 
             return if (guardarSincronizado(curso, remoto))
                 EstadoSync.COMPLETADO
-            else EstadoSync.REINTENTAR
+            else
+                EstadoSync.REINTENTAR
         }
 
         return evaluarRespuesta(respuesta.code())
     }
 
-    // Desactivar curso
+    // DESACTIVAR CURSO
 
     private suspend fun sincronizarDesactivacion(
         token: String,
@@ -309,13 +344,31 @@ class SyncWorker(
             curso.idLocal
         )
 
+        val evaluaciones = evaluacionDao.listarPorCurso(
+            curso.cuentaId,
+            curso.idLocal
+        )
+
         if (matriculas.any { it.activo != false }) {
+
             Log.w(TAG, "El curso tiene matrículas activas")
+
             return EstadoSync.OMITIR
         }
 
-        if (matriculas.any { !it.sincronizado })
+        if (evaluaciones.any { it.activo != false }) {
+
+            Log.w(TAG, "El curso tiene evaluaciones activas")
+
+            return EstadoSync.OMITIR
+        }
+
+        if (
+            matriculas.any { !it.sincronizado } ||
+            evaluaciones.any { !it.sincronizado }
+        ) {
             return EstadoSync.REINTENTAR
+        }
 
         val respuesta = api.desactivarCurso(token, idRemoto)
 
@@ -325,7 +378,8 @@ class SyncWorker(
         return database.withTransaction {
 
             val actual = cursoDao.buscarPorIdLocal(
-                curso.idLocal, curso.cuentaId
+                curso.idLocal,
+                curso.cuentaId
             )
 
             if (actual == curso) {
@@ -346,7 +400,7 @@ class SyncWorker(
         }
     }
 
-    // Guardar respuesta del backend
+    // GUARDAR RESPUESTA DEL BACKEND
 
     private suspend fun guardarSincronizado(
         local: CursoEntity,
@@ -365,14 +419,16 @@ class SyncWorker(
         return database.withTransaction {
 
             val actual = cursoDao.buscarPorIdLocal(
-                local.idLocal, local.cuentaId
+                local.idLocal,
+                local.cuentaId
             ) ?: return@withTransaction false
 
             if (actual != local)
                 return@withTransaction false
 
             val existente = cursoDao.buscarPorIdRemoto(
-                idRemoto, local.cuentaId
+                idRemoto,
+                local.cuentaId
             )
 
             if (
@@ -383,19 +439,18 @@ class SyncWorker(
                 if (!existente.sincronizado)
                     return@withTransaction false
 
-                val matriculas = matriculaDao
-                    .listarMatriculasPorCurso(
+                // Proteger matrículas y evaluaciones asociadas.
+
+                if (
+                    proteccion.cursoTieneDependencias(
                         local.cuentaId,
                         existente.idLocal
                     )
-
-                // No eliminar cursos con matrículas asociadas.
-
-                if (matriculas.isNotEmpty()) {
+                ) {
 
                     Log.w(
                         TAG,
-                        "Curso duplicado con matrículas asociadas"
+                        "Curso duplicado con dependencias asociadas"
                     )
 
                     return@withTransaction false
@@ -424,7 +479,7 @@ class SyncWorker(
         }
     }
 
-    // Funciones auxiliares
+    // FUNCIONES AUXILIARES
 
     private fun convertirDTO(curso: CursoEntity) = CursoDTO(
         id = curso.idRemoto,
