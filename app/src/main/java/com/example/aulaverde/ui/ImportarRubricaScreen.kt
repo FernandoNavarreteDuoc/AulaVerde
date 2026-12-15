@@ -50,33 +50,14 @@ fun ImportarRubricaScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var nombreArchivo by remember {
-        mutableStateOf("")
-    }
+    var nombreArchivo by remember { mutableStateOf("") }
+    var texto by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
 
-    var texto by remember {
-        mutableStateOf("")
-    }
-
-    var error by remember {
-        mutableStateOf<String?>(null)
-    }
-
-    var procesando by remember {
-        mutableStateOf(false)
-    }
-
-    var guardando by remember {
-        mutableStateOf(false)
-    }
-
-    var mostrarEditor by remember {
-        mutableStateOf(false)
-    }
-
-    var revisionConfirmada by remember {
-        mutableStateOf(false)
-    }
+    var procesando by remember { mutableStateOf(false) }
+    var guardando by remember { mutableStateOf(false) }
+    var mostrarEditor by remember { mutableStateOf(false) }
+    var revisionConfirmada by remember { mutableStateOf(false) }
 
     var rubrica by remember {
         mutableStateOf<RubricaDTO?>(null)
@@ -90,6 +71,8 @@ fun ImportarRubricaScreen(
     val ocupado =
         procesando || guardando || viewModel.cargando
 
+    // ==================== CONVERSIÓN ====================
+
     fun convertirTexto() {
 
         error = null
@@ -97,7 +80,6 @@ fun ImportarRubricaScreen(
         revisionConfirmada = false
 
         try {
-
             rubrica = ImportadorRubrica.convertir(texto)
             mostrarEditor = false
 
@@ -135,7 +117,6 @@ fun ImportarRubricaScreen(
                 convertirTexto()
 
             } catch (e: CancellationException) {
-
                 throw e
 
             } catch (e: Exception) {
@@ -144,11 +125,12 @@ fun ImportarRubricaScreen(
                     ?: "No se pudo leer el documento."
 
             } finally {
-
                 procesando = false
             }
         }
     }
+
+    // ==================== SELECTOR ====================
 
     val selectorArchivo = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -194,6 +176,8 @@ fun ImportarRubricaScreen(
         }
     }
 
+    // Importación desde la biblioteca académica.
+
     LaunchedEffect(archivoInicial, nombreInicial) {
 
         if (archivoInicial != null) {
@@ -212,6 +196,8 @@ fun ImportarRubricaScreen(
             }
         }
     }
+
+    // Resultado del guardado.
 
     LaunchedEffect(
         guardando,
@@ -236,6 +222,8 @@ fun ImportarRubricaScreen(
             }
         }
     }
+
+    // ==================== INTERFAZ ====================
 
     Dialog(
         onDismissRequest = {
@@ -266,7 +254,6 @@ fun ImportarRubricaScreen(
                             onClick = onCerrar,
                             enabled = !ocupado
                         ) {
-
                             Icon(
                                 Icons.Default.ArrowBack,
                                 contentDescription = "Volver"
@@ -288,9 +275,10 @@ fun ImportarRubricaScreen(
                     .padding(padding)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
-                verticalArrangement =
-                    Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+
+                // ==================== DOCUMENTO ====================
 
                 Card(
                     colors = CardDefaults.cardColors(
@@ -303,15 +291,12 @@ fun ImportarRubricaScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        verticalArrangement =
-                            Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
 
                         Row(
-                            verticalAlignment =
-                                Alignment.CenterVertically,
-                            horizontalArrangement =
-                                Arrangement.spacedBy(10.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
 
                             Icon(
@@ -338,9 +323,8 @@ fun ImportarRubricaScreen(
                         )
 
                         Text(
-                            "Compatible con texto estructurado y tablas " +
-                                    "convencionales con puntajes en sus encabezados. " +
-                                    "Los PDF escaneados todavía no son compatibles.",
+                            "Compatible con texto estructurado, tablas " +
+                                    "convencionales y PDF escaneados mediante OCR local.",
                             color = TextoSecundario,
                             fontSize = 12.sp
                         )
@@ -355,10 +339,8 @@ fun ImportarRubricaScreen(
                                         RoundedCornerShape(8.dp)
                                     )
                                     .padding(10.dp),
-                                verticalAlignment =
-                                    Alignment.CenterVertically,
-                                horizontalArrangement =
-                                    Arrangement.spacedBy(8.dp)
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
 
                                 Icon(
@@ -425,6 +407,8 @@ fun ImportarRubricaScreen(
                     }
                 }
 
+                // ==================== PROCESAMIENTO ====================
+
                 if (procesando) {
 
                     Card(
@@ -437,10 +421,8 @@ fun ImportarRubricaScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(16.dp),
-                            verticalAlignment =
-                                Alignment.CenterVertically,
-                            horizontalArrangement =
-                                Arrangement.spacedBy(12.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
 
                             CircularProgressIndicator(
@@ -449,17 +431,36 @@ fun ImportarRubricaScreen(
                                 strokeWidth = 3.dp
                             )
 
-                            Text(
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+
+                                Text(
+                                    if (esPdf) {
+                                        "Analizando documento PDF..."
+                                    } else {
+                                        "Analizando documento Word..."
+                                    },
+                                    color = VerdeInstitucional,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp
+                                )
+
                                 if (esPdf) {
-                                    "Analizando tablas del PDF..."
-                                } else {
-                                    "Analizando documento Word..."
-                                },
-                                color = VerdeInstitucional
-                            )
+                                    Text(
+                                        "Si está escaneado, se utilizará OCR local. " +
+                                                "Esto puede tardar unos segundos.",
+                                        color = TextoSecundario,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+
+                // ==================== ERRORES ====================
 
                 error?.let { mensaje ->
 
@@ -474,8 +475,7 @@ fun ImportarRubricaScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(12.dp),
-                            verticalArrangement =
-                                Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
 
                             Text(
@@ -487,9 +487,10 @@ fun ImportarRubricaScreen(
                             if (esPdf && rubrica == null) {
 
                                 Text(
-                                    "Si la tabla no se reconoce correctamente, " +
-                                            "puedes corregir el contenido detectado " +
-                                            "o utilizar la versión Word del documento.",
+                                    "El reconocimiento de tablas y documentos " +
+                                            "escaneados puede presentar errores. " +
+                                            "Corrige el contenido detectado o utiliza " +
+                                            "la versión Word del documento.",
                                     color = RojoClaro,
                                     fontSize = 12.sp
                                 )
@@ -497,6 +498,8 @@ fun ImportarRubricaScreen(
                         }
                     }
                 }
+
+                // ==================== EDITOR ====================
 
                 if (texto.isNotBlank() && !procesando) {
 
@@ -526,7 +529,7 @@ fun ImportarRubricaScreen(
                     }
                 }
 
-                if (mostrarEditor && texto.isNotBlank()) {
+                if (mostrarEditor && !procesando) {
 
                     Card(
                         colors = CardDefaults.cardColors(
@@ -537,8 +540,7 @@ fun ImportarRubricaScreen(
 
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement =
-                                Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
 
                             Text(
@@ -548,11 +550,37 @@ fun ImportarRubricaScreen(
                             )
 
                             Text(
-                                "Puedes corregir los nombres, " +
-                                        "descripciones y puntajes antes de guardar.",
+                                "Puedes corregir los nombres, descripciones " +
+                                        "y puntajes antes de guardar.",
                                 color = TextoSecundario,
                                 fontSize = 12.sp
                             )
+
+                            if (rubrica == null) {
+
+                                Text(
+                                    "Formato requerido:",
+                                    color = VerdeInstitucional,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp
+                                )
+
+                                Text(
+                                    "RÚBRICA: Nombre\n" +
+                                            "CRITERIO: Funcionalidad\n" +
+                                            "NIVEL: Excelente | 10 | Descripción\n" +
+                                            "NIVEL: Insuficiente | 0 | Descripción",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            FondoPrincipal,
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .padding(10.dp),
+                                    color = TextoSecundario,
+                                    fontSize = 11.sp
+                                )
+                            }
 
                             OutlinedTextField(
                                 value = texto,
@@ -579,8 +607,7 @@ fun ImportarRubricaScreen(
                                 onClick = {
                                     convertirTexto()
                                 },
-                                enabled =
-                                    !ocupado && texto.isNotBlank(),
+                                enabled = !ocupado && texto.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = VerdeInstitucional
@@ -600,10 +627,11 @@ fun ImportarRubricaScreen(
                     }
                 }
 
+                // ==================== VISTA PREVIA ====================
+
                 rubrica?.let { resultado ->
 
                     if (esPdf) {
-
                         AvisoRevisionPdf()
                     }
 
@@ -622,8 +650,7 @@ fun ImportarRubricaScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(8.dp),
-                                verticalAlignment =
-                                    Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
 
                                 Checkbox(
@@ -638,8 +665,9 @@ fun ImportarRubricaScreen(
                                 )
 
                                 Text(
-                                    "Confirmo que los criterios, niveles " +
-                                            "y puntajes coinciden con el PDF original.",
+                                    "Confirmo que los criterios, niveles, " +
+                                            "descripciones y puntajes coinciden " +
+                                            "con el PDF original.",
                                     modifier = Modifier.weight(1f),
                                     fontSize = 13.sp,
                                     color = VerdeInstitucional
@@ -647,6 +675,8 @@ fun ImportarRubricaScreen(
                             }
                         }
                     }
+
+                    // ==================== GUARDADO ====================
 
                     Button(
                         onClick = {
@@ -701,6 +731,8 @@ fun ImportarRubricaScreen(
     }
 }
 
+// ==================== AVISO PDF Y OCR ====================
+
 @Composable
 private fun AvisoRevisionPdf() {
 
@@ -716,8 +748,7 @@ private fun AvisoRevisionPdf() {
                 .fillMaxWidth()
                 .padding(12.dp),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement =
-                Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
 
             Icon(
@@ -729,8 +760,7 @@ private fun AvisoRevisionPdf() {
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement =
-                    Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
 
                 Text(
@@ -741,7 +771,7 @@ private fun AvisoRevisionPdf() {
                 )
 
                 Text(
-                    "La estructura de las tablas PDF se reconstruye " +
+                    "Las tablas PDF y el texto escaneado se reconocen " +
                             "automáticamente. Comprueba que no falten criterios " +
                             "y que las descripciones y puntajes sean correctos.",
                     color = VerdeInstitucional,
@@ -751,6 +781,8 @@ private fun AvisoRevisionPdf() {
         }
     }
 }
+
+// ==================== VISTA PREVIA ====================
 
 @Composable
 private fun VistaPreviaRubricaImportada(
@@ -774,14 +806,12 @@ private fun VistaPreviaRubricaImportada(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement =
-                Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement =
-                    Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
 
                 Icon(
@@ -816,8 +846,7 @@ private fun VistaPreviaRubricaImportada(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement =
-                    Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
 
                 ResumenImportacion(
@@ -860,13 +889,11 @@ private fun VistaPreviaRubricaImportada(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
-                        verticalArrangement =
-                            Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
 
                         Row(
-                            verticalAlignment =
-                                Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
 
                             Icon(
@@ -894,9 +921,7 @@ private fun VistaPreviaRubricaImportada(
                             )
                         }
 
-                        if (
-                            !criterio.descripcion.isNullOrBlank()
-                        ) {
+                        if (!criterio.descripcion.isNullOrBlank()) {
 
                             Text(
                                 criterio.descripcion.orEmpty(),
@@ -918,13 +943,11 @@ private fun VistaPreviaRubricaImportada(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(10.dp),
-                                    verticalArrangement =
-                                        Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
 
                                     Row(
-                                        verticalAlignment =
-                                            Alignment.CenterVertically
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
 
                                         Text(
@@ -964,6 +987,8 @@ private fun VistaPreviaRubricaImportada(
     }
 }
 
+// ==================== RESUMEN ====================
+
 @Composable
 private fun ResumenImportacion(
     titulo: String,
@@ -981,8 +1006,7 @@ private fun ResumenImportacion(
                 vertical = 12.dp,
                 horizontal = 4.dp
             ),
-        horizontalAlignment =
-            Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
         Text(

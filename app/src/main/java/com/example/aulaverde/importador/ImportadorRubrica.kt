@@ -62,11 +62,14 @@ object ImportadorRubrica {
         nombre.substringAfterLast(".", "")
             .lowercase(Locale.ROOT) in listOf("pdf", "docx")
 
-    fun extraerTexto(
+    // ==================== EXTRACCIÓN ====================
+
+    suspend fun extraerTexto(
         context: Context,
         uri: Uri,
         nombre: String
     ): String {
+
         require(esCompatible(nombre)) {
             "Solo se permiten archivos PDF y Word (.docx)."
         }
@@ -83,11 +86,13 @@ object ImportadorRubrica {
 
             entrada.use { origen ->
                 temporal.outputStream().use { destino ->
+
                     val buffer = ByteArray(8192)
                     var total = 0L
 
                     while (true) {
                         val cantidad = origen.read(buffer)
+
                         if (cantidad == -1) break
 
                         total += cantidad
@@ -102,17 +107,19 @@ object ImportadorRubrica {
             }
 
             return extraerTexto(context, temporal, nombre)
+
         } finally {
             temporal.delete()
         }
     }
 
-    fun extraerTexto(
+    suspend fun extraerTexto(
         context: Context,
         archivo: File,
         nombre: String
     ): String {
-        require(archivo.exists()) {
+
+        require(archivo.isFile) {
             "No se encontró el documento."
         }
 
@@ -129,25 +136,23 @@ object ImportadorRubrica {
         }
 
         require(texto.isNotBlank()) {
-            "No se encontró texto. Si el PDF está escaneado, " +
-                    "necesitará reconocimiento OCR."
+            "No se pudo reconocer texto en el documento."
         }
 
         return texto.trim()
     }
 
-    // =====================================================
-    // PDF
-    // =====================================================
+    // ==================== PDF Y OCR ====================
 
-    private fun extraerPdf(
+    private suspend fun extraerPdf(
         context: Context,
         archivo: File,
         nombre: String
     ): String {
+
         PDFBoxResourceLoader.init(context.applicationContext)
 
-        return PDDocument.load(archivo).use { documento ->
+        val textoOriginal = PDDocument.load(archivo).use { documento ->
 
             require(!documento.isEncrypted) {
                 "El PDF está protegido."
@@ -157,27 +162,75 @@ object ImportadorRubrica {
                 "El PDF supera las 100 páginas."
             }
 
-            val textoOriginal = PDFTextStripper().apply {
+            val texto = PDFTextStripper().apply {
                 sortByPosition = true
             }.getText(documento)
 
-            // Compatibilidad con el formato anterior.
-            if (esFormatoEstructurado(textoOriginal)) {
-                return@use textoOriginal
+            // PDF con formato estructurado.
+            if (esFormatoEstructurado(texto)) {
+                return texto
             }
 
-            val extractor = ExtractorPosicionesPdf()
-            extractor.getText(documento)
+            // PDF convencional con texto seleccionable.
+            if (texto.count { it.isLetterOrDigit() } >= 40) {
 
-            val lineas = agruparLineas(extractor.fragmentos)
+                val extractor = ExtractorPosicionesPdf()
+                extractor.getText(documento)
 
-            val resultado = reconocerTablaPdf(
+                val lineas = agruparLineas(extractor.fragmentos)
+
+                val resultado = try {
+                    reconocerTablaPdf(lineas, texto, nombre)
+                } catch (e: IllegalArgumentException) {
+                    null
+                }
+
+                return resultado ?: texto
+            }
+
+            texto
+        }
+
+        // PDF escaneado: reconocimiento local mediante ML Kit.
+        val resultadoOcr = OcrRubrica.reconocer(archivo)
+
+        if (esFormatoEstructurado(resultadoOcr.texto)) {
+            return resultadoOcr.texto
+        }
+
+        val fragmentos = resultadoOcr.fragmentos.map {
+            FragmentoPdf(
+                texto = it.texto,
+                x = it.x,
+                y = it.y,
+                ancho = it.ancho,
+                alto = it.alto,
+                pagina = it.pagina
+            )
+        }
+
+        val lineas = agruparLineas(fragmentos)
+
+        val textoReconocido = lineas.joinToString("\n") {
+            unirFragmentos(it.fragmentos)
+        }
+
+        if (esFormatoEstructurado(textoReconocido)) {
+            return textoReconocido
+        }
+
+        val resultado = try {
+            reconocerTablaPdf(
                 lineas,
-                textoOriginal,
+                textoReconocido,
                 nombre
             )
+        } catch (e: IllegalArgumentException) {
+            null
+        }
 
-            resultado ?: textoOriginal
+        return resultado ?: textoReconocido.ifBlank {
+            resultadoOcr.texto.ifBlank { textoOriginal }
         }
     }
 
@@ -218,6 +271,8 @@ object ImportadorRubrica {
         }
     }
 
+    // ==================== POSICIONES PDF ====================
+
     private fun agruparLineas(
         fragmentos: List<FragmentoPdf>
     ): List<LineaPdf> {
@@ -256,12 +311,15 @@ object ImportadorRubrica {
                         grupo.isEmpty() ||
                         abs(fragmento.y - posicionY) <= tolerancia
                     ) {
+
                         if (grupo.isEmpty()) {
                             posicionY = fragmento.y
                         }
 
                         grupo.add(fragmento)
+
                     } else {
+
                         guardarLinea()
 
                         grupo = mutableListOf(fragmento)
@@ -307,7 +365,7 @@ object ImportadorRubrica {
             anterior = actual
         }
 
-        return limpiar(texto.toString())
+        return limpiarEspacios(texto.toString())
     }
 
     private fun obtenerBloques(
@@ -315,7 +373,6 @@ object ImportadorRubrica {
     ): List<BloquePdf> {
 
         val bloques = mutableListOf<BloquePdf>()
-
         var grupo = mutableListOf<FragmentoPdf>()
 
         fun guardarBloque() {
@@ -344,7 +401,10 @@ object ImportadorRubrica {
                 val distancia = actual.x -
                         (anterior.x + anterior.ancho)
 
-                val limite = maxOf(9f, actual.alto * 1.5f)
+                val limite = maxOf(
+                    9f,
+                    actual.alto * 1.5f
+                )
 
                 if (distancia > limite) {
                     guardarBloque()
@@ -382,6 +442,8 @@ object ImportadorRubrica {
         return null
     }
 
+    // ==================== TABLAS PDF ====================
+
     private fun reconocerTablaPdf(
         lineas: List<LineaPdf>,
         textoOriginal: String,
@@ -394,7 +456,6 @@ object ImportadorRubrica {
         val bloques = encabezado.bloques
         val cantidadColumnas = bloques.size
 
-        // Estimación de los límites entre columnas.
         val limites = bloques.zipWithNext().map { (a, b) ->
             (a.fin + b.inicio) / 2f
         }
@@ -404,7 +465,6 @@ object ImportadorRubrica {
         tabla.add(bloques.map { it.texto })
 
         var filaActual = MutableList(cantidadColumnas) { "" }
-
         var ultimaLinea: LineaPdf? = null
 
         fun guardarFila() {
@@ -441,20 +501,17 @@ object ImportadorRubrica {
             }
         }
 
-        for (
-        linea in lineas.drop(encabezado.indice + 1)
-        ) {
+        for (linea in lineas.drop(encabezado.indice + 1)) {
 
             val textoLinea = unirFragmentos(linea.fragmentos)
 
             if (esFinTabla(textoLinea)) {
-                guardarFila()
                 break
             }
 
             val bloquesLinea = obtenerBloques(linea)
 
-            // Ignorar encabezados repetidos en otras páginas.
+            // Encabezados repetidos en otras páginas.
             if (
                 bloquesLinea.size >= 3 &&
                 esColumnaCriterio(
@@ -543,11 +600,7 @@ object ImportadorRubrica {
             .filter { it.isNotBlank() }
             .toList()
 
-        return convertirTabla(
-            tabla,
-            parrafos,
-            nombre
-        )
+        return convertirTabla(tabla, parrafos, nombre)
     }
 
     private fun esFinTabla(texto: String): Boolean {
@@ -563,9 +616,7 @@ object ImportadorRubrica {
                 valor.startsWith("NOTA:")
     }
 
-    // =====================================================
-    // WORD
-    // =====================================================
+    // ==================== WORD ====================
 
     private fun extraerWord(
         archivo: File,
@@ -631,7 +682,6 @@ object ImportadorRubrica {
 
                 val salida = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
-
                 var total = 0L
 
                 while (true) {
@@ -659,6 +709,11 @@ object ImportadorRubrica {
                 parser.setFeature(
                     XmlPullParser.FEATURE_PROCESS_NAMESPACES,
                     true
+                )
+
+                parser.setFeature(
+                    XmlPullParser.FEATURE_PROCESS_DOCDECL,
+                    false
                 )
 
                 parser.setInput(stream, null)
@@ -705,9 +760,11 @@ object ImportadorRubrica {
                                     }
                                 }
 
-                                "tab" -> parrafo?.append(" ")
-
-                                "br" -> parrafo?.append(" ")
+                                "tab", "br" -> {
+                                    if (profundidadTabla <= 1) {
+                                        parrafo?.append(" ")
+                                    }
+                                }
                             }
                         }
 
@@ -800,9 +857,7 @@ object ImportadorRubrica {
         return DocumentoWord(parrafos, tablas)
     }
 
-    // =====================================================
-    // CONVERSIÓN DE TABLAS
-    // =====================================================
+    // ==================== CONVERSIÓN DE TABLAS ====================
 
     private fun convertirTabla(
         tabla: List<List<String>>,
@@ -890,6 +945,7 @@ object ImportadorRubrica {
             }
 
             resultado.appendLine()
+
             resultado.appendLine(
                 "CRITERIO: ${limpiar(criterio)}"
             )
@@ -932,6 +988,8 @@ object ImportadorRubrica {
             null
         }
     }
+
+    // ==================== FUNCIONES AUXILIARES ====================
 
     private fun esColumnaCriterio(
         texto: String
@@ -1047,10 +1105,11 @@ object ImportadorRubrica {
                 "NIVEL" in etiquetas
     }
 
+    private fun limpiarEspacios(texto: String): String =
+        texto.replace(Regex("\\s+"), " ").trim()
+
     private fun limpiar(texto: String): String =
-        texto.replace("|", "/")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+        limpiarEspacios(texto.replace("|", "/"))
 
     private fun normalizar(texto: String): String =
         Normalizer.normalize(
@@ -1060,9 +1119,7 @@ object ImportadorRubrica {
             .replace(Regex("\\p{M}+"), "")
             .uppercase(Locale.ROOT)
 
-    // =====================================================
-    // CONVERSIÓN A DTO
-    // =====================================================
+    // ==================== CONVERSIÓN A DTO ====================
 
     fun convertir(texto: String): RubricaDTO {
 

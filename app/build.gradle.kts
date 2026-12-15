@@ -43,7 +43,6 @@ android {
 dependencies {
 
     // Jetpack Compose
-
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
@@ -58,38 +57,35 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     // Retrofit y conexión HTTP
-
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // Splash Screen
-
     implementation("androidx.core:core-splashscreen:1.0.1")
 
     // Corrutinas
-
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
-    // DataStore - Persistencia de sesión
-
+    // DataStore
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    // Room - Base de datos local
-
+    // Room
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
-    // WorkManager - Sincronización automática
-
+    // WorkManager
     implementation(libs.androidx.work.runtime.ktx)
 
     // Importación de rúbricas PDF
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
-    // Pruebas
+    // OCR local - Google ML Kit
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
+    // Pruebas
     testImplementation(libs.junit)
     testImplementation("io.mockk:mockk:1.13.13")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

@@ -1,3 +1,4 @@
+
 package com.example.aulaverde.ui
 
 import android.content.Context
@@ -55,6 +56,10 @@ fun DocumentManagementScreen(
     var pdfAbierto by remember { mutableStateOf<File?>(null) }
     var nombrePdf by remember { mutableStateOf("") }
 
+    // Visor interno Word
+    var wordAbierto by remember { mutableStateOf<File?>(null) }
+    var nombreWord by remember { mutableStateOf("") }
+
     // Importación de rúbricas
     var archivoRubrica by remember { mutableStateOf<File?>(null) }
     var nombreRubrica by remember { mutableStateOf("") }
@@ -92,7 +97,8 @@ fun DocumentManagementScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
             .background(FondoPrincipal)
             .imePadding(),
         contentPadding = PaddingValues(16.dp),
@@ -158,8 +164,10 @@ fun DocumentManagementScreen(
                         ) {
                             Column(
                                 Modifier.padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalAlignment =
+                                    Alignment.CenterHorizontally,
+                                verticalArrangement =
+                                    Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
                                     if (archivo == null)
@@ -325,8 +333,11 @@ fun DocumentManagementScreen(
             item {
                 TarjetaDocumento {
                     Column(
-                        Modifier.fillMaxWidth().padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment =
+                            Alignment.CenterHorizontally
                     ) {
                         Icon(
                             Icons.Default.FolderOpen,
@@ -373,15 +384,24 @@ fun DocumentManagementScreen(
                         destino
                     ) { descargado ->
 
-                        if (esPdf(documento)) {
-                            nombrePdf = documento.nombre
-                            pdfAbierto = descargado
-                        } else {
-                            abrirDocumento(
-                                context,
-                                descargado,
-                                documento.tipoArchivo
-                            )
+                        when {
+                            esPdf(documento) -> {
+                                nombrePdf = documento.nombre
+                                pdfAbierto = descargado
+                            }
+
+                            esWord(documento) -> {
+                                nombreWord = documento.nombre
+                                wordAbierto = descargado
+                            }
+
+                            else -> {
+                                abrirDocumento(
+                                    context,
+                                    descargado,
+                                    documento.tipoArchivo
+                                )
+                            }
                         }
                     }
                 },
@@ -424,6 +444,19 @@ fun DocumentManagementScreen(
             onCerrar = {
                 pdfAbierto = null
                 nombrePdf = ""
+            }
+        )
+    }
+
+    // ==================== VISOR WORD ====================
+
+    wordAbierto?.let { word ->
+        WordViewerScreen(
+            archivo = word,
+            nombre = nombreWord,
+            onCerrar = {
+                wordAbierto = null
+                nombreWord = ""
             }
         )
     }
@@ -566,12 +599,14 @@ private fun FichaDocumento(
         .substringAfterLast('.', "").lowercase()
 
     val pdf = esPdf(documento)
+    val word = esWord(documento)
+    val visorInterno = pdf || word
 
     val (tipo, fondo, color) = when {
         pdf ->
             Triple("PDF", RojoClaro, RojoSuave)
 
-        extension in listOf("doc", "docx") ->
+        word || extension == "doc" ->
             Triple("WORD", AzulClaro, AzulSuave)
 
         extension in listOf("xls", "xlsx", "csv") ->
@@ -647,7 +682,7 @@ private fun FichaDocumento(
             fontSize = 11.sp
         )
 
-        if (pdf) {
+        if (visorInterno) {
             Surface(
                 color = VerdeMenta,
                 shape = RoundedCornerShape(8.dp)
@@ -688,11 +723,15 @@ private fun FichaDocumento(
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Default.Visibility, null)
+
                 Spacer(Modifier.width(8.dp))
 
                 Text(
-                    if (pdf) "Ver PDF"
-                    else "Abrir documento"
+                    when {
+                        pdf -> "Ver PDF"
+                        word -> "Ver Word"
+                        else -> "Abrir documento"
+                    }
                 )
             }
 
@@ -767,6 +806,14 @@ private fun esPdf(documento: DocumentoDTO): Boolean =
             documento.tipoArchivo.substringBefore(';').trim()
                 .equals("application/pdf", ignoreCase = true)
 
+private fun esWord(documento: DocumentoDTO): Boolean =
+    documento.nombre.endsWith(".docx", ignoreCase = true) ||
+            documento.tipoArchivo.substringBefore(';').trim()
+                .equals(
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    ignoreCase = true
+                )
+
 private fun obtenerNombre(
     context: Context,
     uri: Uri
@@ -832,7 +879,7 @@ private fun copiarArchivo(
     }
 }
 
-// Apertura externa para formatos distintos de PDF
+// Apertura externa para formatos distintos de PDF y DOCX
 
 private fun abrirDocumento(
     context: Context,
