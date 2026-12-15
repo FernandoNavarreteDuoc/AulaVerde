@@ -47,8 +47,11 @@ class MainActivity : ComponentActivity() {
                 val token = authViewModel.token
 
                 val pantallasConBarras = listOf(
-                    "home", "academico", "documentos",
-                    "perfil", "editarPerfil"
+                    "home",
+                    "academico",
+                    "documentos",
+                    "perfil",
+                    "editarPerfil"
                 )
 
                 // ==================== SESIÓN ====================
@@ -69,10 +72,22 @@ class MainActivity : ComponentActivity() {
 
                     if (token != null && usuario != null) {
 
-                        academicoViewModel.configurarSesion(token, usuario)
-                        documentoViewModel.configurarSesion(token, usuario)
+                        academicoViewModel.configurarSesion(
+                            token,
+                            usuario
+                        )
 
-                        if (pantallaActual in listOf("login", "bienvenida")) {
+                        documentoViewModel.configurarSesion(
+                            token,
+                            usuario
+                        )
+
+                        if (
+                            pantallaActual in listOf(
+                                "login",
+                                "bienvenida"
+                            )
+                        ) {
                             pantallaActual = "home"
                         }
 
@@ -106,8 +121,12 @@ class MainActivity : ComponentActivity() {
                         onDismissRequest = {
                             authViewModel.limpiarErrorSesion()
                         },
-                        title = { Text("Sesión") },
-                        text = { Text(mensaje) },
+                        title = {
+                            Text("Sesión")
+                        },
+                        text = {
+                            Text(mensaje)
+                        },
                         confirmButton = {
                             TextButton(
                                 onClick = {
@@ -149,8 +168,15 @@ class MainActivity : ComponentActivity() {
                         topBar = {
                             AulaVerdeTopBar(
                                 rolUsuario = rolEtiqueta,
-                                onPerfilClick = { navegar("perfil") },
-                                onCerrarSesion = { cerrarSesion() },
+
+                                onPerfilClick = {
+                                    navegar("perfil")
+                                },
+
+                                onCerrarSesion = {
+                                    cerrarSesion()
+                                },
+
                                 isConnected = isConnected,
 
                                 cursosPendientes = if (esDocente)
@@ -184,16 +210,30 @@ class MainActivity : ComponentActivity() {
                                     academicoViewModel.calificacionesEnRevision else 0
                             )
                         },
+
                         bottomBar = {
                             AulaVerdeBottomBar(
                                 pantallaActual = pantallaActual,
                                 esDocenteOInstructor = esDocente,
-                                onInicioClick = { navegar("home") },
-                                onAcademicoClick = { navegar("academico") },
-                                onDocumentosClick = { navegar("documentos") },
-                                onPerfilClick = { navegar("perfil") }
+
+                                onInicioClick = {
+                                    navegar("home")
+                                },
+
+                                onAcademicoClick = {
+                                    navegar("academico")
+                                },
+
+                                onDocumentosClick = {
+                                    navegar("documentos")
+                                },
+
+                                onPerfilClick = {
+                                    navegar("perfil")
+                                }
                             )
                         }
+
                     ) { paddingValues ->
 
                         Box(
@@ -208,9 +248,18 @@ class MainActivity : ComponentActivity() {
                                     esDocente = esDocente,
                                     academicoViewModel = academicoViewModel,
                                     documentoViewModel = documentoViewModel,
-                                    onPerfilClick = { navegar("perfil") },
-                                    onDocumentosClick = { navegar("documentos") },
-                                    onAcademicoClick = { navegar("academico") }
+
+                                    onPerfilClick = {
+                                        navegar("perfil")
+                                    },
+
+                                    onDocumentosClick = {
+                                        navegar("documentos")
+                                    },
+
+                                    onAcademicoClick = {
+                                        navegar("academico")
+                                    }
                                 )
 
                                 "academico" -> {
@@ -229,7 +278,9 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 "documentos" -> DocumentManagementScreen(
-                                    viewModel = documentoViewModel
+                                    viewModel = documentoViewModel,
+                                    academicoViewModel = academicoViewModel,
+                                    puedeImportarRubricas = esDocente
                                 )
 
                                 "perfil" -> PerfilScreen(
@@ -243,7 +294,10 @@ class MainActivity : ComponentActivity() {
                                 "editarPerfil" -> EditarPerfilScreen(
                                     profesor = profesor,
                                     viewModel = authViewModel,
-                                    onGuardarClick = { nombre, apellido, onGuardado ->
+
+                                    onGuardarClick = {
+                                            nombre, apellido, onGuardado ->
+
                                         authViewModel.actualizarDatosPerfil(
                                             nuevoNombre = nombre,
                                             nuevoApellido = apellido,
@@ -253,6 +307,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                     },
+
                                     onVolverClick = {
                                         authViewModel.limpiarErrorEditarPerfil()
                                         navegar("perfil")
@@ -278,6 +333,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+
                     ) { paddingValues ->
 
                         Box(
@@ -287,18 +343,28 @@ class MainActivity : ComponentActivity() {
                             when (pantallaActual) {
 
                                 "bienvenida" -> BienvenidaScreen(
-                                    onLoginClick = { navegar("login") },
-                                    onRegistroClick = { navegar("registro") }
+                                    onLoginClick = {
+                                        navegar("login")
+                                    },
+                                    onRegistroClick = {
+                                        navegar("registro")
+                                    }
                                 )
 
                                 "login" -> LoginScreen(
-                                    onVolverClick = { navegar("bienvenida") },
-                                    onRegistroClick = { navegar("registro") },
+                                    onVolverClick = {
+                                        navegar("bienvenida")
+                                    },
+                                    onRegistroClick = {
+                                        navegar("registro")
+                                    },
                                     viewModel = authViewModel
                                 )
 
                                 "registro" -> RegistroScreen(
-                                    onVolverClick = { navegar("bienvenida") },
+                                    onVolverClick = {
+                                        navegar("bienvenida")
+                                    },
                                     viewModel = authViewModel
                                 )
 

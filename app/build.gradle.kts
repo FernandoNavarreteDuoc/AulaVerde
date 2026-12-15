@@ -85,6 +85,9 @@ dependencies {
 
     implementation(libs.androidx.work.runtime.ktx)
 
+    // Importación de rúbricas PDF
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+
     // Pruebas
 
     testImplementation(libs.junit)

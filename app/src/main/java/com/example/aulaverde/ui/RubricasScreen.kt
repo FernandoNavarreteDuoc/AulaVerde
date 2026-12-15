@@ -206,6 +206,26 @@ private fun Cursos(vm: AcademicoViewModel) {
 
 @Composable
 private fun Rubricas(vm: AcademicoViewModel) {
+    var mostrarImportador by remember {
+        mutableStateOf(false)
+    }
+
+    OutlinedButton(
+        onClick = { mostrarImportador = true },
+        enabled = !vm.cargando,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text("📄 Importar rúbrica desde PDF o Word")
+    }
+
+    if (mostrarImportador) {
+        ImportarRubricaScreen(
+            viewModel = vm,
+            onCerrar = {
+                mostrarImportador = false
+            }
+        )
+    }
     var nombre by remember { mutableStateOf("") }
     var descripcion by remember { mutableStateOf("") }
     var criterio by remember { mutableStateOf("") }

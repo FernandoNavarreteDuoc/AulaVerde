@@ -26,14 +26,18 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.aulaverde.data.DocumentoDTO
+import com.example.aulaverde.importador.ImportadorRubrica
 import com.example.aulaverde.ui.theme.*
+import com.example.aulaverde.viewmodel.AcademicoViewModel
 import com.example.aulaverde.viewmodel.DocumentoViewModel
 import kotlinx.coroutines.*
 import java.io.File
 
 @Composable
 fun DocumentManagementScreen(
-    viewModel: DocumentoViewModel = viewModel()
+    viewModel: DocumentoViewModel = viewModel(),
+    academicoViewModel: AcademicoViewModel? = null,
+    puedeImportarRubricas: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -46,6 +50,14 @@ fun DocumentManagementScreen(
     var preparando by remember { mutableStateOf(false) }
     var mostrarSubida by remember { mutableStateOf(false) }
     var eliminar by remember { mutableStateOf<DocumentoDTO?>(null) }
+
+    // Visor interno PDF
+    var pdfAbierto by remember { mutableStateOf<File?>(null) }
+    var nombrePdf by remember { mutableStateOf("") }
+
+    // Importación de rúbricas
+    var archivoRubrica by remember { mutableStateOf<File?>(null) }
+    var nombreRubrica by remember { mutableStateOf("") }
 
     val ocupado = viewModel.cargando || preparando
 
@@ -80,14 +92,12 @@ fun DocumentManagementScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = Modifier.fillMaxSize()
             .background(FondoPrincipal)
             .imePadding(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-
         item {
             EncabezadoDocumentos(viewModel.documentos.size)
         }
@@ -99,6 +109,7 @@ fun DocumentManagementScreen(
                     color = VerdeInstitucional,
                     trackColor = VerdeMenta
                 )
+
                 Text(
                     if (preparando) "Preparando archivo..."
                     else "Procesando solicitud...",
@@ -112,16 +123,18 @@ fun DocumentManagementScreen(
             AvisoConexionAuth(viewModel.cargando)
         }
 
-        // Subida de documentos
+        // ==================== SUBIDA ====================
+
         if (viewModel.puedeSubir) {
             item {
                 BotonAuth(
-                    titulo = if (mostrarSubida)
-                        "Cerrar formulario"
+                    titulo = if (mostrarSubida) "Cerrar formulario"
                     else "Subir nuevo documento",
                     cargando = ocupado,
                     tituloCarga = "Procesando...",
-                    onClick = { mostrarSubida = !mostrarSubida }
+                    onClick = {
+                        mostrarSubida = !mostrarSubida
+                    }
                 )
             }
 
@@ -135,7 +148,9 @@ fun DocumentManagementScreen(
                         )
 
                         Surface(
-                            onClick = { selector.launch(arrayOf("*/*")) },
+                            onClick = {
+                                selector.launch(arrayOf("*/*"))
+                            },
                             enabled = !ocupado,
                             modifier = Modifier.fillMaxWidth(),
                             color = VerdeMenta,
@@ -147,16 +162,21 @@ fun DocumentManagementScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    if (archivo == null) Icons.Default.CloudUpload
+                                    if (archivo == null)
+                                        Icons.Default.CloudUpload
                                     else Icons.Default.CheckCircle,
                                     contentDescription = null,
                                     tint = VerdeInstitucional,
                                     modifier = Modifier.size(40.dp)
                                 )
+
                                 Text(
-                                    nombre.ifBlank { "Seleccionar archivo" },
+                                    nombre.ifBlank {
+                                        "Seleccionar archivo"
+                                    },
                                     color = VerdeInstitucional
                                 )
+
                                 Text(
                                     "Cualquier formato · Máximo 20 MB",
                                     fontSize = 12.sp,
@@ -173,7 +193,10 @@ fun DocumentManagementScreen(
                                     nombre = ""
                                 }
                             ) {
-                                Text("Quitar archivo", color = RojoSuave)
+                                Text(
+                                    "Quitar archivo",
+                                    color = RojoSuave
+                                )
                             }
                         }
 
@@ -191,13 +214,20 @@ fun DocumentManagementScreen(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 val uri = archivo ?: return@Button
+
                                 preparando = true
                                 errorLocal = null
 
                                 scope.launch {
                                     try {
-                                        val temporal = withContext(Dispatchers.IO) {
-                                            copiarArchivo(context, uri, nombre)
+                                        val temporal = withContext(
+                                            Dispatchers.IO
+                                        ) {
+                                            copiarArchivo(
+                                                context,
+                                                uri,
+                                                nombre
+                                            )
                                         }
 
                                         viewModel.subirDocumento(
@@ -206,6 +236,7 @@ fun DocumentManagementScreen(
                                                 ?: "application/octet-stream",
                                             descripcion
                                         )
+
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
@@ -224,20 +255,28 @@ fun DocumentManagementScreen(
             }
         }
 
-        // Mensajes
+        // ==================== MENSAJES ====================
+
         errorLocal?.let { mensaje ->
-            item { MensajeAuth(mensaje) }
+            item {
+                MensajeAuth(mensaje)
+            }
         }
 
         viewModel.error?.let { mensaje ->
-            item { MensajeAuth(mensaje) }
+            item {
+                MensajeAuth(mensaje)
+            }
         }
 
         viewModel.mensaje?.let { mensaje ->
-            item { MensajeAuth(mensaje, exitoso = true) }
+            item {
+                MensajeAuth(mensaje, exitoso = true)
+            }
         }
 
-        // Buscador
+        // ==================== BUSCADOR ====================
+
         item {
             CampoAuth(
                 valor = busqueda,
@@ -258,6 +297,7 @@ fun DocumentManagementScreen(
                         fontWeight = FontWeight.Bold,
                         color = VerdeInstitucional
                     )
+
                     Text(
                         "${documentos.size} resultados",
                         color = TextoSecundario,
@@ -294,6 +334,7 @@ fun DocumentManagementScreen(
                             tint = VerdeEsmeralda,
                             modifier = Modifier.size(60.dp)
                         )
+
                         Text(
                             if (busqueda.isBlank())
                                 "Aún no hay documentos"
@@ -306,33 +347,113 @@ fun DocumentManagementScreen(
             }
         }
 
-        // Listado
+        // ==================== DOCUMENTOS ====================
+
         items(documentos, key = { it.id }) { documento ->
+
             FichaDocumento(
                 documento = documento,
                 ocupado = ocupado,
                 puedeEliminar = viewModel.puedeEliminar(documento),
+
+                puedeImportar = puedeImportarRubricas &&
+                        academicoViewModel != null &&
+                        ImportadorRubrica.esCompatible(documento.nombre),
+
                 onVer = {
+                    errorLocal = null
+
                     val destino = File(
                         context.cacheDir,
                         "${documento.id}_${nombreSeguro(documento.nombre)}"
                     )
 
-                    viewModel.descargarDocumento(documento, destino) {
-                        abrirDocumento(context, it, documento.tipoArchivo)
+                    viewModel.descargarDocumento(
+                        documento,
+                        destino
+                    ) { descargado ->
+
+                        if (esPdf(documento)) {
+                            nombrePdf = documento.nombre
+                            pdfAbierto = descargado
+                        } else {
+                            abrirDocumento(
+                                context,
+                                descargado,
+                                documento.tipoArchivo
+                            )
+                        }
                     }
                 },
-                onEliminar = { eliminar = documento }
+
+                onImportar = {
+                    errorLocal = null
+
+                    val destino = File(
+                        context.cacheDir,
+                        "rubrica_${documento.id}_${nombreSeguro(documento.nombre)}"
+                    )
+
+                    viewModel.descargarDocumento(
+                        documento,
+                        destino
+                    ) { descargado ->
+
+                        nombreRubrica = documento.nombre
+                        archivoRubrica = descargado
+                    }
+                },
+
+                onEliminar = {
+                    eliminar = documento
+                }
             )
         }
 
-        item { PieAuth() }
+        item {
+            PieAuth()
+        }
     }
 
-    // Confirmación de eliminación
+    // ==================== VISOR PDF ====================
+
+    pdfAbierto?.let { pdf ->
+        PdfViewerScreen(
+            archivo = pdf,
+            nombre = nombrePdf,
+            onCerrar = {
+                pdfAbierto = null
+                nombrePdf = ""
+            }
+        )
+    }
+
+    // ==================== IMPORTADOR ====================
+
+    archivoRubrica?.let { documento ->
+
+        if (puedeImportarRubricas && academicoViewModel != null) {
+
+            ImportarRubricaScreen(
+                viewModel = academicoViewModel,
+                archivoInicial = documento,
+                nombreInicial = nombreRubrica,
+                onCerrar = {
+                    archivoRubrica = null
+                    nombreRubrica = ""
+                    documento.delete()
+                }
+            )
+        }
+    }
+
+    // ==================== ELIMINACIÓN ====================
+
     eliminar?.let { documento ->
         AlertDialog(
-            onDismissRequest = { eliminar = null },
+            onDismissRequest = {
+                eliminar = null
+            },
             icon = {
                 Icon(
                     Icons.Default.DeleteOutline,
@@ -340,13 +461,19 @@ fun DocumentManagementScreen(
                     tint = RojoSuave
                 )
             },
-            title = { Text("Eliminar documento") },
+            title = {
+                Text("Eliminar documento")
+            },
             text = {
-                Text("¿Deseas eliminar ${documento.nombre}? Esta acción no se puede deshacer.")
+                Text(
+                    "¿Deseas eliminar ${documento.nombre}? " +
+                            "Esta acción no se puede deshacer."
+                )
             },
             confirmButton = {
                 TextButton(
-                    enabled = !ocupado && viewModel.puedeEliminar(documento),
+                    enabled = !ocupado &&
+                            viewModel.puedeEliminar(documento),
                     onClick = {
                         viewModel.eliminarDocumento(documento)
                         eliminar = null
@@ -356,7 +483,11 @@ fun DocumentManagementScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { eliminar = null }) {
+                TextButton(
+                    onClick = {
+                        eliminar = null
+                    }
+                ) {
                     Text("Cancelar")
                 }
             }
@@ -364,7 +495,8 @@ fun DocumentManagementScreen(
     }
 }
 
-// Encabezado
+// ==================== ENCABEZADO ====================
+
 @Composable
 private fun EncabezadoDocumentos(cantidad: Int) {
     Card(
@@ -408,26 +540,35 @@ private fun EncabezadoDocumentos(cantidad: Int) {
                     fontWeight = FontWeight.Bold,
                     color = DoradoSuave
                 )
-                Text("Documentos disponibles", color = Blanco)
+
+                Text(
+                    "Documentos disponibles",
+                    color = Blanco
+                )
             }
         }
     }
 }
 
-// Tarjeta de documento
+// ==================== FICHA DE DOCUMENTO ====================
+
 @Composable
 private fun FichaDocumento(
     documento: DocumentoDTO,
     ocupado: Boolean,
     puedeEliminar: Boolean,
+    puedeImportar: Boolean,
     onVer: () -> Unit,
+    onImportar: () -> Unit,
     onEliminar: () -> Unit
 ) {
     val extension = documento.nombre
         .substringAfterLast('.', "").lowercase()
 
+    val pdf = esPdf(documento)
+
     val (tipo, fondo, color) = when {
-        extension == "pdf" ->
+        pdf ->
             Triple("PDF", RojoClaro, RojoSuave)
 
         extension in listOf("doc", "docx") ->
@@ -439,27 +580,15 @@ private fun FichaDocumento(
         extension in listOf("ppt", "pptx") ->
             Triple("POWERPOINT", DoradoClaro, Color(0xFF956322))
 
-        documento.tipoArchivo.startsWith("image/", true) ->
-            Triple("IMAGEN", MoradoClaro, MoradoSuave)
-
-        extension in listOf("zip", "rar", "7z") ->
-            Triple("ZIP", DoradoClaro, Color(0xFF956322))
+        extension in listOf("jpg", "jpeg", "png", "webp") ->
+            Triple("IMAGEN", MoradoClaro, VerdeInstitucional)
 
         else ->
             Triple(
-                extension.uppercase().take(10).ifBlank { "ARCHIVO" },
+                extension.uppercase().ifBlank { "ARCHIVO" },
                 FondoPrincipal,
                 TextoSecundario
             )
-    }
-
-    val icono = when (tipo) {
-        "PDF" -> Icons.Default.PictureAsPdf
-        "EXCEL" -> Icons.Default.TableChart
-        "IMAGEN" -> Icons.Default.Image
-        "POWERPOINT" -> Icons.Default.Slideshow
-        "ZIP" -> Icons.Default.FolderZip
-        else -> Icons.Default.Description
     }
 
     TarjetaDocumento {
@@ -467,30 +596,39 @@ private fun FichaDocumento(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .background(fondo, RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
+            Surface(
+                color = fondo,
+                shape = RoundedCornerShape(14.dp)
             ) {
-                Icon(
-                    icono,
-                    contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(30.dp)
-                )
+                Box(
+                    modifier = Modifier.size(54.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (pdf) Icons.Default.PictureAsPdf
+                        else Icons.Default.Description,
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
             }
 
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
                     documento.nombre,
                     fontWeight = FontWeight.Bold,
-                    color = TextoPrincipal
+                    color = VerdeInstitucional
                 )
+
                 Text(
-                    "$tipo · ${formatearTamano(documento.tamano)}",
+                    tipo,
+                    color = color,
                     fontSize = 12.sp,
-                    color = color
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
@@ -509,6 +647,35 @@ private fun FichaDocumento(
             fontSize = 11.sp
         )
 
+        if (pdf) {
+            Surface(
+                color = VerdeMenta,
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Row(
+                    Modifier.padding(
+                        horizontal = 10.dp,
+                        vertical = 6.dp
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Visibility,
+                        contentDescription = null,
+                        tint = VerdeInstitucional,
+                        modifier = Modifier.size(16.dp)
+                    )
+
+                    Text(
+                        "Visor interno · Solo lectura",
+                        color = VerdeInstitucional,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+
         HorizontalDivider(color = FondoPrincipal)
 
         Row(
@@ -522,7 +689,11 @@ private fun FichaDocumento(
             ) {
                 Icon(Icons.Default.Visibility, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Abrir documento")
+
+                Text(
+                    if (pdf) "Ver PDF"
+                    else "Abrir documento"
+                )
             }
 
             if (puedeEliminar) {
@@ -534,14 +705,41 @@ private fun FichaDocumento(
                         contentColor = RojoSuave
                     )
                 ) {
-                    Icon(Icons.Default.DeleteOutline, "Eliminar")
+                    Icon(
+                        Icons.Default.DeleteOutline,
+                        "Eliminar"
+                    )
                 }
+            }
+        }
+
+        // Disponible únicamente para docentes e instructores
+        if (puedeImportar) {
+            Button(
+                onClick = onImportar,
+                enabled = !ocupado,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = VerdeInstitucional,
+                    contentColor = Blanco
+                )
+            ) {
+                Icon(
+                    Icons.Default.Assignment,
+                    contentDescription = null
+                )
+
+                Spacer(Modifier.width(8.dp))
+
+                Text("Usar como rúbrica")
             }
         }
     }
 }
 
-// Contenedor reutilizable
+// ==================== COMPONENTES ====================
+
 @Composable
 private fun TarjetaDocumento(
     contenido: @Composable ColumnScope.() -> Unit
@@ -549,7 +747,9 @@ private fun TarjetaDocumento(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Blanco),
+        colors = CardDefaults.cardColors(
+            containerColor = Blanco
+        ),
         elevation = CardDefaults.cardElevation(2.dp)
     ) {
         Column(
@@ -560,30 +760,35 @@ private fun TarjetaDocumento(
     }
 }
 
-// Funciones auxiliares
-private fun formatearTamano(bytes: Long): String = when {
-    bytes >= 1024L * 1024 ->
-        "%.1f MB".format(bytes / (1024.0 * 1024))
+// ==================== FUNCIONES AUXILIARES ====================
 
-    bytes >= 1024 -> "${bytes / 1024} KB"
-    else -> "$bytes B"
-}
+private fun esPdf(documento: DocumentoDTO): Boolean =
+    documento.nombre.endsWith(".pdf", ignoreCase = true) ||
+            documento.tipoArchivo.substringBefore(';').trim()
+                .equals("application/pdf", ignoreCase = true)
 
-private fun obtenerNombre(context: Context, uri: Uri): String {
-    return context.contentResolver.query(
-        uri, arrayOf(OpenableColumns.DISPLAY_NAME),
-        null, null, null
+private fun obtenerNombre(
+    context: Context,
+    uri: Uri
+): String =
+    context.contentResolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null
     )?.use {
-        if (it.moveToFirst()) it.getString(0) else null
+        if (it.moveToFirst()) it.getString(0)
+        else null
     } ?: "documento"
-}
 
 private fun nombreSeguro(nombre: String): String =
     nombre.substringAfterLast('/')
         .substringAfterLast('\\')
         .take(180)
-        .takeUnless { it.isBlank() || it == "." || it == ".." }
-        ?: "documento"
+        .takeUnless {
+            it.isBlank() || it == "." || it == ".."
+        } ?: "documento"
 
 private fun copiarArchivo(
     context: Context,
@@ -606,9 +811,11 @@ private fun copiarArchivo(
 
                 while (true) {
                     val cantidad = input.read(buffer)
+
                     if (cantidad == -1) break
 
                     total += cantidad
+
                     if (total > 20L * 1024 * 1024)
                         error("El archivo supera los 20 MB")
 
@@ -618,11 +825,14 @@ private fun copiarArchivo(
         }
 
         return archivo
+
     } catch (e: Exception) {
         archivo.delete()
         throw e
     }
 }
+
+// Apertura externa para formatos distintos de PDF
 
 private fun abrirDocumento(
     context: Context,
@@ -644,6 +854,7 @@ private fun abrirDocumento(
         context.startActivity(
             Intent.createChooser(intent, "Abrir documento")
         )
+
     } catch (e: Exception) {
         Toast.makeText(
             context,
