@@ -1,14 +1,24 @@
+
 package com.example.aulaverde.ui
 
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,7 +33,10 @@ import com.example.aulaverde.data.RubricaDTO
 import com.example.aulaverde.importador.ImportadorRubrica
 import com.example.aulaverde.ui.theme.*
 import com.example.aulaverde.viewmodel.AcademicoViewModel
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,118 +50,187 @@ fun ImportarRubricaScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var nombreArchivo by remember { mutableStateOf("") }
-    var texto by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var procesando by remember { mutableStateOf(false) }
-    var guardando by remember { mutableStateOf(false) }
-    var rubrica by remember { mutableStateOf<RubricaDTO?>(null) }
+    var nombreArchivo by remember {
+        mutableStateOf("")
+    }
 
-    val ocupado = procesando || guardando || viewModel.cargando
+    var texto by remember {
+        mutableStateOf("")
+    }
+
+    var error by remember {
+        mutableStateOf<String?>(null)
+    }
+
+    var procesando by remember {
+        mutableStateOf(false)
+    }
+
+    var guardando by remember {
+        mutableStateOf(false)
+    }
+
+    var mostrarEditor by remember {
+        mutableStateOf(false)
+    }
+
+    var revisionConfirmada by remember {
+        mutableStateOf(false)
+    }
+
+    var rubrica by remember {
+        mutableStateOf<RubricaDTO?>(null)
+    }
+
+    val esPdf = nombreArchivo.endsWith(
+        ".pdf",
+        ignoreCase = true
+    )
+
+    val ocupado =
+        procesando || guardando || viewModel.cargando
 
     fun convertirTexto() {
+
         error = null
         rubrica = null
+        revisionConfirmada = false
 
         try {
+
             rubrica = ImportadorRubrica.convertir(texto)
+            mostrarEditor = false
+
         } catch (e: Exception) {
-            error = e.message ?: "No se pudo interpretar la rúbrica"
+
+            error = e.message
+                ?: "No se pudo interpretar la rúbrica."
+
+            mostrarEditor = true
         }
     }
 
-    // Documento procedente de la biblioteca
-    LaunchedEffect(archivoInicial, nombreInicial) {
+    fun procesarDocumento(
+        nombre: String,
+        extraer: suspend () -> String
+    ) {
+        if (procesando || guardando) return
 
-        if (archivoInicial != null) {
-            procesando = true
-            error = null
-            rubrica = null
+        procesando = true
+        nombreArchivo = nombre
+        texto = ""
+        error = null
+        rubrica = null
+        mostrarEditor = false
+        revisionConfirmada = false
+
+        scope.launch {
 
             try {
-                nombreArchivo = nombreInicial.ifBlank {
-                    archivoInicial.name
-                }
 
                 texto = withContext(Dispatchers.IO) {
-                    ImportadorRubrica.extraerTexto(
-                        context,
-                        archivoInicial,
-                        nombreArchivo
-                    )
+                    extraer()
                 }
 
                 convertirTexto()
 
             } catch (e: CancellationException) {
+
                 throw e
+
             } catch (e: Exception) {
-                error = e.message ?: "Error al importar documento"
+
+                error = e.message
+                    ?: "No se pudo leer el documento."
+
             } finally {
+
                 procesando = false
             }
         }
     }
 
-    // Documento seleccionado desde el dispositivo
-    val selector = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
+    val selectorArchivo = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
 
         if (uri != null) {
-            procesando = true
-            error = null
-            rubrica = null
-            texto = ""
-            nombreArchivo = ""
 
-            scope.launch {
-                try {
-                    val resultado = withContext(Dispatchers.IO) {
+            val nombre = context.contentResolver
+                .query(uri, null, null, null, null)
+                ?.use { cursor ->
 
-                        val nombre = context.contentResolver.query(
-                            uri,
-                            arrayOf(OpenableColumns.DISPLAY_NAME),
-                            null, null, null
-                        )?.use {
-                            if (it.moveToFirst()) it.getString(0)
-                            else null
-                        } ?: error("No se encontró el nombre del archivo")
+                    val indice = cursor.getColumnIndex(
+                        OpenableColumns.DISPLAY_NAME
+                    )
 
-                        nombre to ImportadorRubrica.extraerTexto(
-                            context, uri, nombre
-                        )
+                    if (
+                        cursor.moveToFirst() &&
+                        indice >= 0
+                    ) {
+                        cursor.getString(indice)
+                    } else {
+                        null
                     }
 
-                    nombreArchivo = resultado.first
-                    texto = resultado.second
-                    convertirTexto()
+                } ?: "Documento"
 
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    error = e.message ?: "Error al importar documento"
-                } finally {
-                    procesando = false
+            if (!ImportadorRubrica.esCompatible(nombre)) {
+
+                error =
+                    "Selecciona un archivo PDF o Word (.docx)."
+
+            } else {
+
+                procesarDocumento(nombre) {
+
+                    ImportadorRubrica.extraerTexto(
+                        context,
+                        uri,
+                        nombre
+                    )
                 }
             }
         }
     }
 
-    // Comprobar resultado del guardado
+    LaunchedEffect(archivoInicial, nombreInicial) {
+
+        if (archivoInicial != null) {
+
+            val nombre = nombreInicial.ifBlank {
+                archivoInicial.name
+            }
+
+            procesarDocumento(nombre) {
+
+                ImportadorRubrica.extraerTexto(
+                    context,
+                    archivoInicial,
+                    nombre
+                )
+            }
+        }
+    }
+
     LaunchedEffect(
         guardando,
         viewModel.cargando,
         viewModel.error,
         viewModel.mensaje
     ) {
+
         if (guardando && !viewModel.cargando) {
 
-            if (viewModel.error != null) {
+            if (!viewModel.error.isNullOrBlank()) {
+
                 error = viewModel.error
                 guardando = false
 
-            } else if (viewModel.mensaje != null) {
+            } else if (
+                !viewModel.mensaje.isNullOrBlank()
+            ) {
+
                 guardando = false
                 onCerrar()
             }
@@ -165,18 +247,30 @@ fun ImportarRubricaScreen(
             dismissOnClickOutside = false
         )
     ) {
+
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
             containerColor = FondoPrincipal,
             topBar = {
+
                 TopAppBar(
-                    title = { Text("Importar rúbrica") },
+                    title = {
+                        Text(
+                            "Importar rúbrica",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
                     navigationIcon = {
+
                         IconButton(
-                            enabled = !ocupado,
-                            onClick = onCerrar
+                            onClick = onCerrar,
+                            enabled = !ocupado
                         ) {
-                            Icon(Icons.Default.ArrowBack, "Volver")
+
+                            Icon(
+                                Icons.Default.ArrowBack,
+                                contentDescription = "Volver"
+                            )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -189,230 +283,719 @@ fun ImportarRubricaScreen(
         ) { padding ->
 
             Column(
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
                     .padding(padding)
                     .verticalScroll(rememberScrollState())
-                    .imePadding()
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement =
+                    Arrangement.spacedBy(12.dp)
             ) {
 
-                TarjetaImportacion(VerdeMenta) {
-                    Text(
-                        "Importar desde un documento",
-                        fontWeight = FontWeight.Bold,
-                        color = VerdeInstitucional
-                    )
-
-                    Text(
-                        if (archivoInicial != null)
-                            "Documento procedente de la biblioteca académica."
-                        else
-                            "Selecciona un PDF o Word para crear una rúbrica.",
-                        fontSize = 13.sp
-                    )
-                }
-
-                Button(
-                    enabled = !ocupado,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        selector.launch(
-                            arrayOf(
-                                "application/pdf",
-                                "application/vnd.openxmlformats-" +
-                                        "officedocument.wordprocessingml.document"
-                            )
-                        )
-                    }
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = Blanco
+                    ),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
-                    Icon(Icons.Default.UploadFile, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Seleccionar PDF o Word")
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement =
+                            Arrangement.spacedBy(10.dp)
+                    ) {
+
+                        Row(
+                            verticalAlignment =
+                                Alignment.CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(10.dp)
+                        ) {
+
+                            Icon(
+                                Icons.Default.Description,
+                                contentDescription = null,
+                                tint = VerdeInstitucional,
+                                modifier = Modifier.size(30.dp)
+                            )
+
+                            Text(
+                                "Importar documento",
+                                fontWeight = FontWeight.Bold,
+                                color = VerdeInstitucional,
+                                fontSize = 17.sp
+                            )
+                        }
+
+                        Text(
+                            "Selecciona una rúbrica en Word o PDF. " +
+                                    "AulaVerde intentará reconocer los criterios, " +
+                                    "niveles de desempeño y puntajes.",
+                            color = TextoSecundario,
+                            fontSize = 13.sp
+                        )
+
+                        Text(
+                            "Compatible con texto estructurado y tablas " +
+                                    "convencionales con puntajes en sus encabezados. " +
+                                    "Los PDF escaneados todavía no son compatibles.",
+                            color = TextoSecundario,
+                            fontSize = 12.sp
+                        )
+
+                        if (nombreArchivo.isNotBlank()) {
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        VerdeMenta,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(10.dp),
+                                verticalAlignment =
+                                    Alignment.CenterVertically,
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp)
+                            ) {
+
+                                Icon(
+                                    Icons.Default.Description,
+                                    contentDescription = null,
+                                    tint = VerdeInstitucional
+                                )
+
+                                Column(
+                                    modifier = Modifier.weight(1f)
+                                ) {
+
+                                    Text(
+                                        nombreArchivo,
+                                        color = VerdeInstitucional,
+                                        fontSize = 13.sp
+                                    )
+
+                                    Text(
+                                        if (esPdf) {
+                                            "Documento PDF"
+                                        } else {
+                                            "Documento Word"
+                                        },
+                                        color = TextoSecundario,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+
+                                selectorArchivo.launch(
+                                    arrayOf(
+                                        "application/pdf",
+                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                    )
+                                )
+                            },
+                            enabled = !ocupado,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = VerdeInstitucional
+                            )
+                        ) {
+
+                            Icon(
+                                Icons.Default.UploadFile,
+                                contentDescription = null
+                            )
+
+                            Spacer(Modifier.width(8.dp))
+
+                            Text(
+                                if (nombreArchivo.isBlank()) {
+                                    "Seleccionar documento"
+                                } else {
+                                    "Cambiar documento"
+                                }
+                            )
+                        }
+                    }
                 }
 
-                if (nombreArchivo.isNotBlank()) {
-                    Text(
-                        nombreArchivo,
-                        fontWeight = FontWeight.Medium,
-                        color = VerdeInstitucional
-                    )
+                if (procesando) {
+
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = Blanco
+                        )
+                    ) {
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment =
+                                Alignment.CenterVertically,
+                            horizontalArrangement =
+                                Arrangement.spacedBy(12.dp)
+                        ) {
+
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(26.dp),
+                                color = VerdeInstitucional,
+                                strokeWidth = 3.dp
+                            )
+
+                            Text(
+                                if (esPdf) {
+                                    "Analizando tablas del PDF..."
+                                } else {
+                                    "Analizando documento Word..."
+                                },
+                                color = VerdeInstitucional
+                            )
+                        }
+                    }
                 }
 
-                if (ocupado) {
-                    LinearProgressIndicator(
-                        Modifier.fillMaxWidth()
-                    )
+                error?.let { mensaje ->
 
-                    Text(
-                        if (guardando) "Guardando rúbrica..."
-                        else "Procesando documento...",
-                        fontSize = 13.sp
-                    )
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = RojoSuave
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement =
+                                Arrangement.spacedBy(6.dp)
+                        ) {
+
+                            Text(
+                                mensaje,
+                                color = RojoClaro,
+                                fontSize = 13.sp
+                            )
+
+                            if (esPdf && rubrica == null) {
+
+                                Text(
+                                    "Si la tabla no se reconoce correctamente, " +
+                                            "puedes corregir el contenido detectado " +
+                                            "o utilizar la versión Word del documento.",
+                                    color = RojoClaro,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
                 }
 
-                if (texto.isNotBlank()) {
-
-                    Text(
-                        "Contenido extraído",
-                        fontWeight = FontWeight.Bold,
-                        color = VerdeInstitucional
-                    )
-
-                    Text(
-                        "Revisa los criterios y puntajes antes de guardar.",
-                        fontSize = 12.sp,
-                        color = TextoSecundario
-                    )
-
-                    OutlinedTextField(
-                        value = texto,
-                        onValueChange = {
-                            texto = it
-                            rubrica = null
-                            error = null
-                        },
-                        enabled = !ocupado,
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 6,
-                        maxLines = 14,
-                        label = { Text("Texto de la rúbrica") },
-                        shape = RoundedCornerShape(14.dp)
-                    )
+                if (texto.isNotBlank() && !procesando) {
 
                     OutlinedButton(
+                        onClick = {
+                            mostrarEditor = !mostrarEditor
+                        },
                         enabled = !ocupado,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { convertirTexto() }
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Refresh, null)
+
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+
                         Spacer(Modifier.width(8.dp))
-                        Text("Procesar rúbrica")
+
+                        Text(
+                            if (mostrarEditor) {
+                                "Ocultar contenido detectado"
+                            } else {
+                                "Editar contenido detectado"
+                            }
+                        )
                     }
                 }
 
-                error?.let {
-                    TarjetaImportacion(RojoClaro) {
-                        Text(it, color = RojoSuave)
+                if (mostrarEditor && texto.isNotBlank()) {
+
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = Blanco
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement =
+                                Arrangement.spacedBy(10.dp)
+                        ) {
+
+                            Text(
+                                "Contenido detectado",
+                                fontWeight = FontWeight.Bold,
+                                color = VerdeInstitucional
+                            )
+
+                            Text(
+                                "Puedes corregir los nombres, " +
+                                        "descripciones y puntajes antes de guardar.",
+                                color = TextoSecundario,
+                                fontSize = 12.sp
+                            )
+
+                            OutlinedTextField(
+                                value = texto,
+                                onValueChange = {
+
+                                    texto = it
+                                    rubrica = null
+                                    error = null
+                                    revisionConfirmada = false
+                                },
+                                enabled = !ocupado,
+                                modifier = Modifier.fillMaxWidth(),
+                                label = {
+                                    Text("Texto de la rúbrica")
+                                },
+                                minLines = 6,
+                                maxLines = 12,
+                                textStyle = LocalTextStyle.current.copy(
+                                    fontSize = 13.sp
+                                )
+                            )
+
+                            Button(
+                                onClick = {
+                                    convertirTexto()
+                                },
+                                enabled =
+                                    !ocupado && texto.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = VerdeInstitucional
+                                )
+                            ) {
+
+                                Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = null
+                                )
+
+                                Spacer(Modifier.width(8.dp))
+
+                                Text("Procesar contenido")
+                            }
+                        }
                     }
                 }
 
                 rubrica?.let { resultado ->
 
-                    Text(
-                        "Vista previa",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = VerdeInstitucional
-                    )
+                    if (esPdf) {
 
-                    TarjetaImportacion(VerdeMenta) {
-                        Text(
-                            resultado.nombre,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = VerdeInstitucional
-                        )
-
-                        Text(resultado.descripcion.orEmpty())
-                        Text("${resultado.criterios.size} criterios")
-
-                        Text(
-                            "Puntaje total: ${resultado.puntajeTotal}",
-                            fontWeight = FontWeight.Bold,
-                            color = VerdeInstitucional
-                        )
+                        AvisoRevisionPdf()
                     }
 
-                    resultado.criterios.forEach { criterio ->
+                    VistaPreviaRubricaImportada(resultado)
 
-                        TarjetaImportacion(Blanco) {
+                    if (esPdf) {
 
-                            Text(
-                                criterio.nombre,
-                                fontWeight = FontWeight.Bold,
-                                color = VerdeInstitucional
-                            )
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = Blanco
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
 
-                            if (!criterio.descripcion.isNullOrBlank()) {
-                                Text(
-                                    criterio.descripcion.orEmpty(),
-                                    fontSize = 13.sp
-                                )
-                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(8.dp),
+                                verticalAlignment =
+                                    Alignment.CenterVertically
+                            ) {
 
-                            Text(
-                                "Máximo: ${criterio.puntajeMaximo} puntos",
-                                fontSize = 12.sp
-                            )
-
-                            HorizontalDivider()
-
-                            criterio.niveles.forEach { nivel ->
-
-                                Row(
-                                    verticalAlignment =
-                                        Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            nivel.nombre,
-                                            fontWeight = FontWeight.Medium
-                                        )
-
-                                        Text(
-                                            nivel.descripcion,
-                                            fontSize = 12.sp,
-                                            color = TextoSecundario
-                                        )
-                                    }
-
-                                    Text(
-                                        "${nivel.puntaje} pts",
-                                        fontWeight = FontWeight.Bold,
-                                        color = VerdeInstitucional
+                                Checkbox(
+                                    checked = revisionConfirmada,
+                                    onCheckedChange = {
+                                        revisionConfirmada = it
+                                    },
+                                    enabled = !ocupado,
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = VerdeInstitucional
                                     )
-                                }
+                                )
+
+                                Text(
+                                    "Confirmo que los criterios, niveles " +
+                                            "y puntajes coinciden con el PDF original.",
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 13.sp,
+                                    color = VerdeInstitucional
+                                )
                             }
                         }
                     }
 
                     Button(
-                        enabled = !ocupado,
-                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
+
                             viewModel.limpiarMensajes()
+
                             error = null
                             guardando = true
+
                             viewModel.crearRubrica(resultado)
-                        }
+                        },
+                        enabled = !ocupado &&
+                                (!esPdf || revisionConfirmada),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VerdeInstitucional
+                        ),
+                        shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Default.Save, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Guardar rúbrica")
+
+                        if (guardando) {
+
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = Blanco,
+                                strokeWidth = 2.dp
+                            )
+
+                            Spacer(Modifier.width(10.dp))
+
+                            Text("Guardando rúbrica...")
+
+                        } else {
+
+                            Icon(
+                                Icons.Default.Save,
+                                contentDescription = null
+                            )
+
+                            Spacer(Modifier.width(8.dp))
+
+                            Text("Guardar rúbrica")
+                        }
                     }
                 }
+
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
 }
 
 @Composable
-private fun TarjetaImportacion(
-    color: androidx.compose.ui.graphics.Color,
-    contenido: @Composable ColumnScope.() -> Unit
-) {
+private fun AvisoRevisionPdf() {
+
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = color
-        )
+            containerColor = VerdeMenta
+        ),
+        shape = RoundedCornerShape(10.dp)
     ) {
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement =
+                Arrangement.spacedBy(8.dp)
+        ) {
+
+            Icon(
+                Icons.Default.Info,
+                contentDescription = null,
+                tint = VerdeInstitucional,
+                modifier = Modifier.size(22.dp)
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement =
+                    Arrangement.spacedBy(4.dp)
+            ) {
+
+                Text(
+                    "Revisión del documento PDF",
+                    fontWeight = FontWeight.Bold,
+                    color = VerdeInstitucional,
+                    fontSize = 13.sp
+                )
+
+                Text(
+                    "La estructura de las tablas PDF se reconstruye " +
+                            "automáticamente. Comprueba que no falten criterios " +
+                            "y que las descripciones y puntajes sean correctos.",
+                    color = VerdeInstitucional,
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VistaPreviaRubricaImportada(
+    rubrica: RubricaDTO
+) {
+
+    val criterios = rubrica.criterios.orEmpty()
+
+    val cantidadNiveles = criterios.sumOf {
+        it.niveles.orEmpty().size
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = Blanco
+        ),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            content = contenido
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement =
+                Arrangement.spacedBy(12.dp)
+        ) {
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement =
+                    Arrangement.spacedBy(8.dp)
+            ) {
+
+                Icon(
+                    Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = VerdeInstitucional
+                )
+
+                Text(
+                    "Rúbrica reconocida",
+                    fontWeight = FontWeight.Bold,
+                    color = VerdeInstitucional,
+                    fontSize = 16.sp
+                )
+            }
+
+            Text(
+                rubrica.nombre.orEmpty(),
+                fontWeight = FontWeight.Bold,
+                fontSize = 19.sp,
+                color = VerdeInstitucional
+            )
+
+            if (!rubrica.descripcion.isNullOrBlank()) {
+
+                Text(
+                    rubrica.descripcion.orEmpty(),
+                    color = TextoSecundario,
+                    fontSize = 13.sp
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement =
+                    Arrangement.spacedBy(8.dp)
+            ) {
+
+                ResumenImportacion(
+                    titulo = "Criterios",
+                    valor = criterios.size.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+
+                ResumenImportacion(
+                    titulo = "Niveles",
+                    valor = cantidadNiveles.toString(),
+                    modifier = Modifier.weight(1f)
+                )
+
+                ResumenImportacion(
+                    titulo = "Puntaje",
+                    valor = (rubrica.puntajeTotal ?: 0).toString(),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            HorizontalDivider()
+
+            Text(
+                "Criterios de evaluación",
+                fontWeight = FontWeight.Bold,
+                color = VerdeInstitucional
+            )
+
+            criterios.forEachIndexed { indice, criterio ->
+
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = FondoPrincipal
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement =
+                            Arrangement.spacedBy(8.dp)
+                    ) {
+
+                        Row(
+                            verticalAlignment =
+                                Alignment.CenterVertically
+                        ) {
+
+                            Icon(
+                                Icons.Default.Assignment,
+                                contentDescription = null,
+                                tint = VerdeInstitucional,
+                                modifier = Modifier.size(20.dp)
+                            )
+
+                            Spacer(Modifier.width(8.dp))
+
+                            Text(
+                                "${indice + 1}. ${criterio.nombre.orEmpty()}",
+                                modifier = Modifier.weight(1f),
+                                fontWeight = FontWeight.Bold,
+                                color = VerdeInstitucional,
+                                fontSize = 14.sp
+                            )
+
+                            Text(
+                                "${criterio.puntajeMaximo ?: 0} pts",
+                                fontWeight = FontWeight.Bold,
+                                color = VerdeInstitucional,
+                                fontSize = 13.sp
+                            )
+                        }
+
+                        if (
+                            !criterio.descripcion.isNullOrBlank()
+                        ) {
+
+                            Text(
+                                criterio.descripcion.orEmpty(),
+                                color = TextoSecundario,
+                                fontSize = 12.sp
+                            )
+                        }
+
+                        criterio.niveles.orEmpty().forEach { nivel ->
+
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = Blanco
+                                ),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalArrangement =
+                                        Arrangement.spacedBy(4.dp)
+                                ) {
+
+                                    Row(
+                                        verticalAlignment =
+                                            Alignment.CenterVertically
+                                    ) {
+
+                                        Text(
+                                            nivel.nombre.orEmpty(),
+                                            modifier = Modifier.weight(1f),
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp
+                                        )
+
+                                        Text(
+                                            "${nivel.puntaje ?: 0} pts",
+                                            color = VerdeInstitucional,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+
+                                    Text(
+                                        nivel.descripcion.orEmpty(),
+                                        color = TextoSecundario,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                "Revisa que los criterios y puntajes coincidan " +
+                        "con el documento original antes de guardar.",
+                color = TextoSecundario,
+                fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun ResumenImportacion(
+    titulo: String,
+    valor: String,
+    modifier: Modifier = Modifier
+) {
+
+    Column(
+        modifier = modifier
+            .background(
+                VerdeMenta,
+                RoundedCornerShape(10.dp)
+            )
+            .padding(
+                vertical = 12.dp,
+                horizontal = 4.dp
+            ),
+        horizontalAlignment =
+            Alignment.CenterHorizontally
+    ) {
+
+        Text(
+            valor,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Bold,
+            color = VerdeInstitucional
+        )
+
+        Text(
+            titulo,
+            fontSize = 11.sp,
+            color = VerdeInstitucional
         )
     }
 }
